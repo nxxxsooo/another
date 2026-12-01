@@ -89,7 +89,7 @@ func keychainReadError(ctx context.Context, err error) error {
 	if errors.As(err, &exitErr) {
 		reason := keychainFailureReason(exitErr.ExitCode(), string(exitErr.Stderr))
 		status := &exec.ExitError{ProcessState: exitErr.ProcessState}
-		return fmt.Errorf("Doubao Safe Storage: %s (%w)", reason, status)
+		return fmt.Errorf("read Doubao Safe Storage: %s (%w)", reason, status)
 	}
 	return fmt.Errorf("cannot run macOS Keychain lookup: %w", err)
 }

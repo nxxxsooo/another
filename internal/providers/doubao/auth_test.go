@@ -85,7 +85,7 @@ func TestKeychainReadErrorKeepsStatusWithoutStderr(t *testing.T) {
 	}
 	raw.Stderr = []byte("The keychain is locked.\nprivate diagnostic")
 	got := keychainReadError(context.Background(), raw)
-	if want := "Doubao Safe Storage: Keychain interaction unavailable; unlock the login keychain (exit status 2)"; got.Error() != want {
+	if want := "read Doubao Safe Storage: Keychain interaction unavailable; unlock the login keychain (exit status 2)"; got.Error() != want {
 		t.Fatalf("error = %q, want %q", got, want)
 	}
 	var status *exec.ExitError
