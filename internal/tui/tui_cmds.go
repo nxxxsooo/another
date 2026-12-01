@@ -97,6 +97,7 @@ type relocateDoneMsg struct {
 }
 
 type indexRefreshedMsg struct {
+	provider   string
 	counts     map[string]int
 	project    *util.ProjectScope
 	err        error
@@ -494,14 +495,14 @@ func searchCmd(ctx context.Context, reg *registry.Registry, idx *index.Store, op
 
 func refreshIndexCmd(ctx context.Context, reg *registry.Registry, idx *index.Store, providerFilter, scopeCWD string, reloadPage bool) tea.Cmd {
 	return func() tea.Msg {
-		n, err := index.UpdateIncremental(ctx, reg, idx, providerFilter)
+		n, err := index.RefreshIncremental(ctx, reg, idx, providerFilter)
 		counts, _ := idx.CountByProvider()
 		var project *util.ProjectScope
 		if scopeCWD != "" {
 			discovered := util.DiscoverProjectScope(ctx, scopeCWD)
 			project = &discovered
 		}
-		return indexRefreshedMsg{counts: counts, project: project, err: err, updated: n, reloadPage: reloadPage}
+		return indexRefreshedMsg{provider: providerFilter, counts: counts, project: project, err: err, updated: n, reloadPage: reloadPage}
 	}
 }
 

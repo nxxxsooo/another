@@ -940,6 +940,8 @@ func (m modelState) footerView() string {
 	switch {
 	case m.err != "":
 		lines = append(lines, errStyle.Render("✗ "+m.err))
+	case m.indexErr != nil:
+		lines = append(lines, errStyle.Render("✗ "+m.indexErr.Error()))
 	case m.loading:
 		lines = append(lines, m.spinner.View()+mutedStyle.Render(txt.working))
 	case m.lastResume != "":
