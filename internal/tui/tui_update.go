@@ -410,9 +410,12 @@ func (m modelState) onMigrateDone(msg migrateDoneMsg) (tea.Model, tea.Cmd) {
 func (m modelState) onIndexRefreshed(msg indexRefreshedMsg) (tea.Model, tea.Cmd) {
 	m.indexing = false
 	m.loading = false
+	var partial *index.ScanFailure
+	if errors.Is(msg.err, context.Canceled) && !errors.As(msg.err, &partial) {
+		return m, nil
+	}
+	m.indexErr = refreshedIndexError(m.indexErr, msg)
 	if msg.err != nil {
-		m.err = msg.err.Error()
-		var partial *index.ScanFailure
 		if !msg.reloadPage || !errors.As(msg.err, &partial) {
 			return m, nil
 		}
@@ -432,9 +435,34 @@ func (m modelState) onIndexRefreshed(msg indexRefreshedMsg) (tea.Model, tea.Cmd)
 	return m, nil
 }
 
+// A provider-specific refresh can only replace that provider's failure.
+func refreshedIndexError(previous error, msg indexRefreshedMsg) error {
+	var prior *index.ScanFailure
+	if msg.provider == "" || !errors.As(previous, &prior) {
+		return msg.err
+	}
+	var remaining []error
+	for _, err := range prior.Errors {
+		var failed *index.ProviderScanError
+		if errors.As(err, &failed) && failed.Provider != msg.provider {
+			remaining = append(remaining, err)
+		}
+	}
+	if len(remaining) == 0 {
+		return msg.err
+	}
+	var current *index.ScanFailure
+	if errors.As(msg.err, &current) {
+		remaining = append(remaining, current.Errors...)
+	} else if msg.err != nil {
+		remaining = append(remaining, msg.err)
+	}
+	return &index.ScanFailure{Errors: remaining}
+}
+
 func (m modelState) onContentIndexed(msg contentIndexedMsg) (tea.Model, tea.Cmd) {
 	m.contentIndexing = false
-	if msg.err != nil && msg.err != context.Canceled {
+	if msg.err != nil && !errors.Is(msg.err, context.Canceled) {
 		m.err = "content index: " + msg.err.Error()
 	}
 	// Index health is not news. Surface it only while work is outstanding.
@@ -1180,6 +1208,9 @@ func (m modelState) updateList(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "s":
 		// Refresh lives here so r can rename: the frequent verb keeps the
 		// easy key and the rare re-fetch keeps the mnemonic one.
+		if m.indexing {
+			return m, nil
+		}
 		m.indexing = true
 		m.loading = true
 		return m, tea.Batch(m.spinner.Tick, refreshIndexCmd(m.ctx, m.reg, m.idx, m.sourceID(), m.cwd, true), m.herdrProbeCmd())

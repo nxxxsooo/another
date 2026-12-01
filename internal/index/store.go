@@ -1071,7 +1071,7 @@ func Rebuild(ctx context.Context, reg *registry.Registry, store *Store, provider
 		}
 		if !p.Installed() {
 			if err := store.reconcileProvider(p.ID(), nil, map[string]struct{}{}); err != nil {
-				failed = append(failed, fmt.Errorf("%s: %w", p.ID(), err))
+				failed = append(failed, &ProviderScanError{Provider: p.ID(), Err: err})
 				continue
 			}
 			_ = recordDiscoverMeta(store, p.ID(), nil)
@@ -1081,7 +1081,7 @@ func Rebuild(ctx context.Context, reg *registry.Registry, store *Store, provider
 		summaries, err := p.Discover(ctx, provider.DiscoverOpts{})
 		if err != nil {
 			rememberDiscoveryFailure(ctx, p, store)
-			failed = append(failed, fmt.Errorf("%s: %w", p.ID(), err))
+			failed = append(failed, &ProviderScanError{Provider: p.ID(), Err: err})
 			continue
 		}
 		_ = store.ResetDiscoveryBackoff(p.ID())
@@ -1091,7 +1091,7 @@ func Rebuild(ctx context.Context, reg *registry.Registry, store *Store, provider
 			seen[sm.StoragePath] = struct{}{}
 		}
 		if err := store.reconcileProvider(p.ID(), summaries, seen); err != nil {
-			failed = append(failed, fmt.Errorf("%s: %w", p.ID(), err))
+			failed = append(failed, &ProviderScanError{Provider: p.ID(), Err: err})
 			continue
 		}
 		_ = recordDiscoverMeta(store, p.ID(), summaries)
@@ -1118,24 +1118,44 @@ func Rebuild(ctx context.Context, reg *registry.Registry, store *Store, provider
 }
 
 func UpdateIncremental(ctx context.Context, reg *registry.Registry, store *Store, providerFilter string) (int, error) {
+	return updateIncremental(ctx, reg, store, providerFilter, false)
+}
+
+// RefreshIncremental retries discovery for the requested providers even if a
+// recent failure would suppress a background scan.
+func RefreshIncremental(ctx context.Context, reg *registry.Registry, store *Store, providerFilter string) (int, error) {
+	return updateIncremental(ctx, reg, store, providerFilter, true)
+}
+
+func updateIncremental(ctx context.Context, reg *registry.Registry, store *Store, providerFilter string, bypassBackoff bool) (int, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
 	// Codex rows indexed before another could read event_msg-only threads hold
 	// a stale title and message count that no incremental scan will revisit,
 	// because their files are unchanged. Settle that debt once, then continue
 	// with the normal pass.
 	if _, err := reg.Get(codexProviderID); err == nil && (providerFilter == "" || providerFilter == codexProviderID) && codexRebuildOwed(store) {
-		if _, err := Rebuild(ctx, reg, store, codexProviderID); err != nil {
+		_, err := Rebuild(ctx, reg, store, codexProviderID)
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return 0, ctxErr
+		}
+		if err != nil {
 			return 0, err
 		}
 	}
 	total := 0
 	var failed []error
 	for _, p := range reg.All() {
+		if err := ctx.Err(); err != nil {
+			return total, err
+		}
 		if providerFilter != "" && p.ID() != providerFilter {
 			continue
 		}
 		if !p.Installed() {
 			if err := store.reconcileProvider(p.ID(), nil, map[string]struct{}{}); err != nil {
-				failed = append(failed, fmt.Errorf("%s: %w", p.ID(), err))
+				failed = append(failed, &ProviderScanError{Provider: p.ID(), Err: err})
 				continue
 			}
 			_ = recordDiscoverMeta(store, p.ID(), nil)
@@ -1143,7 +1163,7 @@ func UpdateIncremental(ctx context.Context, reg *registry.Registry, store *Store
 			continue
 		}
 		pid := p.ID()
-		if discoveryBackingOff(p, store) {
+		if !bypassBackoff && discoveryBackingOff(p, store) {
 			continue
 		}
 		seen := make(map[string]struct{})
@@ -1165,9 +1185,12 @@ func UpdateIncremental(ctx context.Context, reg *registry.Registry, store *Store
 			discoverOpts = provider.DiscoverOpts{}
 		}
 		summaries, err := p.Discover(ctx, discoverOpts)
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return total, ctxErr
+		}
 		if err != nil {
 			rememberDiscoveryFailure(ctx, p, store)
-			failed = append(failed, fmt.Errorf("%s: %w", pid, err))
+			failed = append(failed, &ProviderScanError{Provider: pid, Err: err})
 			continue
 		}
 		_ = store.ResetDiscoveryBackoff(pid)
@@ -1179,7 +1202,7 @@ func UpdateIncremental(ctx context.Context, reg *registry.Registry, store *Store
 			seen[sm.StoragePath] = struct{}{}
 		}
 		if err := store.reconcileProvider(pid, summaries, seen); err != nil {
-			failed = append(failed, fmt.Errorf("%s: %w", pid, err))
+			failed = append(failed, &ProviderScanError{Provider: pid, Err: err})
 			continue
 		}
 		total += len(summaries)
@@ -1209,6 +1232,15 @@ func UpdateIncremental(ctx context.Context, reg *registry.Registry, store *Store
 	// nothing, not a negative number of sessions.
 	return max(total, 0), scanFailure(failed)
 }
+
+// ProviderScanError identifies the provider that failed during a scan.
+type ProviderScanError struct {
+	Provider string
+	Err      error
+}
+
+func (e *ProviderScanError) Error() string { return e.Provider + ": " + e.Err.Error() }
+func (e *ProviderScanError) Unwrap() error { return e.Err }
 
 // ScanFailure names the agents a pass could not read. Every other agent in the
 // same pass was still scanned and is in the index: one unreadable store — a

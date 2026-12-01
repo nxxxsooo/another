@@ -9,6 +9,7 @@ import (
 	"crypto/sha1"
 	"crypto/sha256"
 	"database/sql"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -38,9 +39,9 @@ func desktopAuth(ctx context.Context, profile string) (http.Header, error) {
 	if err := db.QueryRowContext(ctx, "SELECT value FROM meta WHERE key = 'version'").Scan(&version); err != nil {
 		return nil, fmt.Errorf("read Doubao cookie schema: %w", err)
 	}
-	password, err := exec.CommandContext(ctx, "security", "find-generic-password", "-s", "Doubao Safe Storage", "-w").Output()
+	password, err := exec.CommandContext(ctx, "/usr/bin/security", "find-generic-password", "-s", "Doubao Safe Storage", "-w").Output()
 	if err != nil {
-		return nil, fmt.Errorf("cannot read Doubao Safe Storage from macOS Keychain; allow access and sign in to Doubao")
+		return nil, keychainReadError(ctx, err)
 	}
 	key, err := pbkdf2.Key(sha1.New, strings.TrimRight(string(password), "\r\n"), []byte("saltysalt"), 1003, 16)
 	if err != nil {
@@ -78,6 +79,34 @@ AND name IN ('sessionid', 'sid_guard', 'passport_csrf_token', 'ttwid') ORDER BY 
 		return nil, err
 	}
 	return cookieHeaders(cookies)
+}
+
+func keychainReadError(ctx context.Context, err error) error {
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return ctxErr
+	}
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) {
+		reason := keychainFailureReason(exitErr.ExitCode(), string(exitErr.Stderr))
+		status := &exec.ExitError{ProcessState: exitErr.ProcessState}
+		return fmt.Errorf("read Doubao Safe Storage: %s (%w)", reason, status)
+	}
+	return fmt.Errorf("cannot run macOS Keychain lookup: %w", err)
+}
+
+func keychainFailureReason(code int, stderr string) string {
+	stderr = strings.ToLower(stderr)
+	// security returns the low byte of the Keychain OSStatus on exit.
+	switch {
+	case code == 44 || strings.Contains(stderr, "could not be found"):
+		return "Keychain item missing; open Doubao and sign in"
+	case code == 36 || strings.Contains(stderr, "user interaction is not allowed") || strings.Contains(stderr, "keychain is locked"):
+		return "Keychain interaction unavailable; unlock the login keychain"
+	case code == 51 || code == 128 || strings.Contains(stderr, "denied") || strings.Contains(stderr, "canceled") || strings.Contains(stderr, "cancelled"):
+		return "Keychain access denied or canceled; allow access when macOS asks"
+	default:
+		return "could not read the Keychain item"
+	}
 }
 
 func decryptCookie(encrypted, key []byte, host string, version int) (string, error) {

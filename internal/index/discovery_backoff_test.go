@@ -15,13 +15,39 @@ import (
 
 type remoteScanSpy struct {
 	*stubProvider
-	calls int
+	calls          int
+	beforeDiscover func()
 }
 
 func (p *remoteScanSpy) RequiresRemoteDiscovery() bool { return true }
 func (p *remoteScanSpy) Discover(ctx context.Context, opts provider.DiscoverOpts) ([]model.Summary, error) {
 	p.calls++
+	if p.beforeDiscover != nil {
+		p.beforeDiscover()
+	}
 	return p.stubProvider.Discover(ctx, opts)
+}
+
+func TestCanceledRemoteDiscoveryDoesNotBackOff(t *testing.T) {
+	store, err := index.Open(filepath.Join(t.TempDir(), "index.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = store.Close() }()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	p := &remoteScanSpy{
+		stubProvider:   &stubProvider{id: "doubao", err: context.Canceled},
+		beforeDiscover: cancel,
+	}
+	reg := registry.NewWith(p)
+	if _, err := index.RefreshIncremental(ctx, reg, store, "doubao"); err != context.Canceled {
+		t.Fatalf("canceled scan returned %v", err)
+	}
+	p.err = nil
+	if _, err := index.UpdateIncremental(context.Background(), reg, store, ""); err != nil || p.calls != 2 {
+		t.Fatalf("automatic scan was backed off after cancellation: calls=%d err=%v", p.calls, err)
+	}
 }
 
 func TestRemoteDiscoveryFailureBackoffPersistsAndExpires(t *testing.T) {

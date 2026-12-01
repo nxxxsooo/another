@@ -232,6 +232,7 @@ type modelState struct {
 	lastDeletedEntryID string
 	contextMode        migrate.ContextMode
 	err                string
+	indexErr           error
 	status             string
 	// launch is the resume command the caller should exec after the program
 	// exits. Running it from inside bubbletea would fight over the terminal.
