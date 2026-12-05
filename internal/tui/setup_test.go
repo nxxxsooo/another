@@ -338,7 +338,7 @@ func TestSetupTitlePageRecordsLanguage(t *testing.T) {
 	if cfg := m.titleModel(); cfg == nil || cfg.Language != string(titler.LangAuto) {
 		t.Fatalf("default language = %+v, want auto", cfg)
 	}
-	if body := m.titlePageBody(72, 64); !strings.Contains(body, "中文") || !strings.Contains(body, "Auto") {
+	if body := m.titlePageBody(modalStyle.Width(72), 64); !strings.Contains(body, "中文") || !strings.Contains(body, "Auto") {
 		t.Fatalf("the title page must show the language choices:\n%s", body)
 	}
 

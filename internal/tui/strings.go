@@ -354,7 +354,13 @@ type uiText struct {
 	setupRecallLabelClaude   string
 	setupRecallLabelOpenCode string
 	setupRecallLabelQwen     string
-	setupPluginToggleFmt     string
+	setupPluginKey           string
+	setupPluginName          string
+	setupPluginState         string
+	setupPluginPath          string
+	setupPluginSaveHint      string
+	setupPluginEnableHint    string
+	setupPluginReviewHint    string
 	setupPluginChecking      string
 	setupPluginMissing       string
 	setupPluginCurrent       string
@@ -681,7 +687,13 @@ var englishText = uiText{
 	setupRecallLabelClaude:   "Claude Code session @ mentions",
 	setupRecallLabelOpenCode: "OpenCode session @ mentions",
 	setupRecallLabelQwen:     "Qwen Code session @ mentions",
-	setupPluginToggleFmt:     "%d toggles",
+	setupPluginKey:           "Key",
+	setupPluginName:          "Integration",
+	setupPluginState:         "State",
+	setupPluginPath:          "Path",
+	setupPluginSaveHint:      "Save to update enabled integrations.",
+	setupPluginEnableHint:    "Enable the integration, then save.",
+	setupPluginReviewHint:    "Review edited integrations in the CLI.",
 	setupPluginChecking:      "checking",
 	setupPluginMissing:       "not installed",
 	setupPluginCurrent:       "installed",
@@ -1007,7 +1019,13 @@ var chineseText = uiText{
 	setupRecallLabelClaude:   "Claude Code 会话 @ 引用",
 	setupRecallLabelOpenCode: "OpenCode 会话 @ 引用",
 	setupRecallLabelQwen:     "Qwen Code 会话 @ 引用",
-	setupPluginToggleFmt:     "%d 切换",
+	setupPluginKey:           "键",
+	setupPluginName:          "集成",
+	setupPluginState:         "状态",
+	setupPluginPath:          "路径",
+	setupPluginSaveHint:      "保存后更新已启用的集成。",
+	setupPluginEnableHint:    "启用集成后保存。",
+	setupPluginReviewHint:    "请在命令行检查已改动的集成。",
 	setupPluginChecking:      "检测中",
 	setupPluginMissing:       "未安装",
 	setupPluginCurrent:       "已安装",

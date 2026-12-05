@@ -538,52 +538,122 @@ func pluginLabel(id string) string {
 	return txt.setupPluginLabel
 }
 
-// pluginRows draws the block: one adapter per row, numbered by position.
-// compact leaves out the directory line, for a terminal too short to hold both
-// the rows and the list they sit under.
+// pluginRows keeps the key, name, and state on one grid. Narrow panels put the
+// path under its adapter; short panels leave paths out to keep the choices visible.
 func (m setupModel) pluginRows(width int, compact bool) string {
-	var b strings.Builder
-	for i, p := range m.visiblePlugins() {
-		if compact {
-			p.Dir = ""
-		}
-		b.WriteString(m.pluginRow(p, i+1, width) + "\n")
+	plugins := m.visiblePlugins()
+	if len(plugins) == 0 {
+		return ""
 	}
-	return b.String()
+	type row struct {
+		label, state, path string
+		style              lipgloss.Style
+	}
+	rows := make([]row, 0, len(plugins))
+	nameWidth := ansi.StringWidth(txt.setupPluginName)
+	stateWidth := ansi.StringWidth(txt.setupPluginState)
+	showPaths := false
+	for _, p := range plugins {
+		state, style := pluginState(p.State)
+		r := row{label: pluginLabel(p.Integration), state: state, style: style}
+		if !compact && p.Dir != "" {
+			r.path = util.TildePath(p.Dir)
+			showPaths = true
+		}
+		rows = append(rows, r)
+		nameWidth = max(nameWidth, ansi.StringWidth(r.label))
+		stateWidth = max(stateWidth, ansi.StringWidth(r.state))
+	}
+
+	const gap, gapWidth = "  ", 2
+	keyWidth := max(4, ansi.StringWidth(txt.setupPluginKey)) + 1
+	inner := width - paneStyle.GetHorizontalFrameSize()
+	pathWidth := inner - keyWidth - nameWidth - stateWidth - 2*gapWidth
+	// Keep at least a typical settings filename and an ellipsis in a path
+	// cell; a shorter cell would give several adapters the same tail.
+	stacked := showPaths && pathWidth < 14
+	// Keep the label and state readable before giving any cells to the path.
+	// On the narrowest panels, reserve a short name even for verbose states.
+	textWidth := inner - keyWidth - gapWidth
+	stateWidth = min(stateWidth, textWidth-10)
+	nameWidth = min(nameWidth, textWidth-stateWidth)
+
+	header := padRight(txt.setupPluginKey, keyWidth) +
+		padRight(txt.setupPluginName, nameWidth) + gap + txt.setupPluginState
+	if showPaths && !stacked {
+		header = padRight(header, inner-pathWidth-gapWidth) + gap + txt.setupPluginPath
+	}
+	lines := []string{padRight(mutedStyle.Render(header), inner)}
+	for i, r := range rows {
+		p := plugins[i]
+		key, mark := "", mutedStyle.Render("○")
+		if m.pluginToggleable(p.Integration) {
+			key = accentStyle.Render(strconv.Itoa(i + 1))
+		}
+		if m.wantsPlugin(p.Integration) {
+			mark = okStyle.Render("●")
+		}
+		line := padRight(padRight(key, 3)+mark, keyWidth) +
+			padRight(truncateDisplay(r.label, nameWidth), nameWidth) + gap +
+			r.style.Render(truncateDisplay(r.state, stateWidth))
+		if showPaths && !stacked && r.path != "" {
+			line = padRight(line, inner-pathWidth-gapWidth) + gap +
+				mutedStyle.Render(elidePath(r.path, pathWidth))
+		}
+		lines = append(lines, padRight(line, inner))
+		if stacked && r.path != "" {
+			path := strings.Repeat(" ", keyWidth) + mutedStyle.Render(elidePath(r.path, inner-keyWidth))
+			lines = append(lines, padRight(path, inner))
+		}
+	}
+	table := paneStyle.Width(width-paneStyle.GetHorizontalBorderSize()).Render(strings.Join(lines, "\n")) + "\n"
+	if hint := m.pluginActionHint(plugins); hint != "" {
+		table += pluginWarningStyle.Render(truncateDisplay(hint, width)) + "\n"
+	}
+	return table
 }
 
-// pluginRow draws one adapter: the switch, what it does, what is on disk now,
-// and where that is. The path is on the row because this is the moment another
-// asks to write outside its own configuration.
-func (m setupModel) pluginRow(p SetupPlugin, key, width int) string {
-	mark := mutedStyle.Render("○")
-	if m.wantsPlugin(p.Integration) {
-		mark = okStyle.Render("●")
+var pluginWarningStyle = lipgloss.NewStyle().Foreground(twinTheme.warning)
+
+func (m setupModel) pluginActionHint(plugins []SetupPlugin) string {
+	var enable, review bool
+	for _, p := range plugins {
+		switch p.State {
+		case integrations.StateOutdated, integrations.StateAdoptable:
+			if m.wantsPlugin(p.Integration) {
+				return txt.setupPluginSaveHint
+			}
+			enable = true
+		case integrations.StateModified:
+			review = true
+		}
 	}
-	state := txt.setupPluginMissing
-	switch p.State {
+	if enable {
+		return txt.setupPluginEnableHint
+	}
+	if review {
+		return txt.setupPluginReviewHint
+	}
+	return ""
+}
+
+func pluginState(state integrations.State) (string, lipgloss.Style) {
+	switch state {
 	case "":
-		state = txt.setupPluginChecking
+		return txt.setupPluginChecking, mutedStyle
 	case integrations.StateCurrent:
-		state = txt.setupPluginCurrent
+		return txt.setupPluginCurrent, okStyle
 	case integrations.StateOutdated:
-		state = txt.setupPluginOutdated
+		return txt.setupPluginOutdated, pluginWarningStyle
 	case integrations.StateModified:
-		state = txt.setupPluginModified
+		return txt.setupPluginModified, pluginWarningStyle
 	case integrations.StateAdoptable:
-		state = txt.setupPluginAdoptable
+		return txt.setupPluginAdoptable, pluginWarningStyle
 	case integrations.StateForeign:
-		state = txt.setupPluginForeign
+		return txt.setupPluginForeign, mutedStyle
+	default:
+		return txt.setupPluginMissing, mutedStyle
 	}
-	line := mark + " " + mutedStyle.Render(pluginLabel(p.Integration)+"  ·  "+state)
-	if m.pluginToggleable(p.Integration) {
-		line += mutedStyle.Render("  ·  " + fmt.Sprintf(txt.setupPluginToggleFmt, key))
-	}
-	row := ansi.Truncate(line, width, "…")
-	if p.Dir == "" {
-		return row
-	}
-	return row + "\n" + ansi.Truncate(mutedStyle.Render("   "+util.TildePath(p.Dir)), width, "…")
 }
 
 // language reads the chosen title language back out.
@@ -880,7 +950,16 @@ func (m setupModel) View() string {
 	width := panelW - modalStyle.GetHorizontalPadding()
 	switch m.page {
 	case setupPageTitle:
-		panel := modalStyle.Width(panelW).Render(m.titlePageBody(panelW, width))
+		style := modalStyle
+		if m.anyPluginVisible() {
+			panelW = min(112, m.width-2) - style.GetHorizontalBorderSize()
+			width = panelW - style.GetHorizontalPadding()
+			if m.height < 24 {
+				style = style.Padding(0, 3)
+			}
+		}
+		style = style.Width(panelW)
+		panel := style.Render(m.titlePageBody(style, width))
 		return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, panel)
 	case setupPageModel:
 		panel := modalStyle.Width(panelW).Render(m.modelPageBody(width))
@@ -993,7 +1072,9 @@ func (m setupModel) titleFoot(width int, compact bool) string {
 		foot += mutedStyle.Render(txt.setupTitlePolicy) + "\n"
 	}
 	foot += m.pluginRows(width, compact)
-	foot += "\n"
+	if !compact {
+		foot += "\n"
+	}
 	if m.err != "" {
 		foot += errStyle.Render("✗ "+m.err) + "\n"
 	}
@@ -1003,10 +1084,9 @@ func (m setupModel) titleFoot(width int, compact bool) string {
 	return foot + mutedStyle.Render(txt.setupTitleHelpSave)
 }
 
-func (m setupModel) titlePageBody(panelW, width int) string {
-	head := accentStyle.Render("another setup") + "\n" +
-		titleStyle.Render(txt.setupTitleTitle) + "\n" +
-		mutedStyle.Render(txt.setupTitleHint) + "\n\n"
+func (m setupModel) titlePageBody(panel lipgloss.Style, width int) string {
+	heading := accentStyle.Render("another setup") + "\n" + titleStyle.Render(txt.setupTitleTitle) + "\n"
+	head := heading + mutedStyle.Render(txt.setupTitleHint) + "\n\n"
 
 	if len(m.titleOpts) <= 1 {
 		body := head + mutedStyle.Render(txt.setupTitleNone) + "\n"
@@ -1017,27 +1097,31 @@ func (m setupModel) titlePageBody(panelW, width int) string {
 			body += "\n" + m.pluginRows(width, false)
 		}
 		body += "\n" + mutedStyle.Render(txt.setupTitleNoneHelp)
-		if lipgloss.Height(modalStyle.Width(panelW).Render(body)) <= m.height {
+		if lipgloss.Height(panel.Render(body)) <= m.height {
 			return body
 		}
-		// Nothing on this page can be dropped except the paths, so they are
-		// what gives way; `another integrations status` still prints them.
-		return head + mutedStyle.Render(txt.setupTitleNone) + "\n\n" +
-			m.pluginRows(width, true) + "\n" + mutedStyle.Render(txt.setupTitleNoneHelp)
+		// Keep every adapter and its controls visible on a short terminal.
+		// `another integrations status` still prints the paths.
+		return heading + mutedStyle.Render(txt.setupTitleNone) + "\n" +
+			m.pluginRows(width, true) + mutedStyle.Render(txt.setupTitleNoneHelp)
 	}
 
 	foot := m.titleFoot(width, false)
 	// Same budget as the agent page: this list is every agent that can write a
 	// title, so it outgrows a short terminal for the same reason.
-	budget := m.height - lipgloss.Height(modalStyle.Width(panelW).Render(head+foot))
-	// Two adapters cost four lines of that budget, which a short terminal does
-	// not have. The list of agents is what this page is for, so the adapter
-	// paths give up their lines before the list does.
+	budget := m.height - lipgloss.Height(panel.Render(head+foot))
+	// Stacked paths give up their lines before the agent choices do.
 	if budget < 2 && m.anyPluginVisible() {
 		foot = m.titleFoot(width, true)
-		budget = m.height - lipgloss.Height(modalStyle.Width(panelW).Render(head+foot))
+		budget = m.height - lipgloss.Height(panel.Render(head+foot))
+		if budget < 2 {
+			head = heading
+			foot = strings.TrimPrefix(foot, "\n")
+			budget = m.height - lipgloss.Height(panel.Render(head+foot))
+		}
 	}
-	if len(m.titleOpts) > budget {
+	showMore := len(m.titleOpts) > budget && budget >= 2
+	if showMore {
 		budget--
 	}
 	start, end := modelWindow(m.titleCursor, len(m.titleOpts), max(1, budget))
@@ -1071,7 +1155,7 @@ func (m setupModel) titlePageBody(panelW, width int) string {
 		}
 		body.WriteString(ansi.Truncate(line, width, "…") + "\n")
 	}
-	if n := len(m.titleOpts) - (end - start); n > 0 {
+	if n := len(m.titleOpts) - (end - start); n > 0 && showMore {
 		body.WriteString(ansi.Truncate(mutedStyle.Render(fmt.Sprintf(txt.setupMoreRowsFmt, n)), width, "…") + "\n")
 	}
 	body.WriteString(foot)
