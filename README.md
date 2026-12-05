@@ -124,7 +124,7 @@ Windows 上解压 `another_*_windows_amd64.zip`，把 `another.exe` 放到 `PATH
 another
 ```
 
-首次运行会打开 Charmtone 配置界面。第一页顶部用 `←→` 选界面语言：**Auto**（默认，跟随终端 locale）、**English**、**中文**；按下即时重绘，选错当场就能看见。按 `↑↓` 移动，按 `Space` 开关 agent，按 `Shift+↑↓` 调整它们在来源、去向和 `providers` 中的顺序，再按 `Enter` 继续。持续实测的六个 agent 和 CodeM 在同一列表中平铺，首次运行不预选任何 agent。Cursor、CommandCode 和 Hermes 只在已有配置启用它们时出现，方便老用户继续使用或关闭。第二页可以选择一个已安装的 agent，用于生成 AI 标题建议，默认关闭。启用了 OpenCode、Pi、Antigravity 或 Qwen Code 时，这一页还会出现各自的适配器行（`OpenCode 标题插件`、`Pi 标题扩展`、`Antigravity 标题钩子`、`Qwen Code 标题钩子`）：按对应数字打开，another 才会把适配器写进该 agent 的配置目录，那行同时写明将写到哪个文件、里面现在是什么。之后可随时运行 `another setup` 修改配置。
+首次运行会打开 Charmtone 配置界面。第一页顶部用 `←→` 选界面语言：**Auto**（默认，跟随终端 locale）、**English**、**中文**；按下即时重绘，选错当场就能看见。按 `↑↓` 移动，按 `Space` 开关 agent，按 `Shift+↑↓` 调整它们在来源、去向和 `providers` 中的顺序，再按 `Enter` 继续。持续实测的六个 agent 和 CodeM 在同一列表中平铺，首次运行不预选任何 agent。Cursor、CommandCode 和 Hermes 只在已有配置启用它们时出现，方便老用户继续使用或关闭。第二页可以选择一个已安装的 agent，用于生成 AI 标题建议，默认关闭。启用了 OpenCode、Pi、Antigravity、Qwen Code 或 Claude Code 时，这一页还会出现各自的标题适配器行：按对应数字打开，another 才会把适配器写进该 agent 的配置目录，那行同时写明将写到哪个文件、里面现在是什么。之后可随时运行 `another setup` 修改配置。
 
 通过 SSH 使用 Ghostty 时，终端通常只转发 `TERM=xterm-ghostty`，不会转发 `COLORTERM`。`v0.13.3` 起 another 会直接识别这种环境并保留完整配色，同时仍遵守 `NO_COLOR`。
 
@@ -180,7 +180,9 @@ q         退出
 
 TUI 运行期间会把终端标题设为 `another`（setup 页为 `another setup`），退出时改回当前目录，把终端交给目标 agent 时改成那个 agent 的名字——标签页上写的始终是此刻真正在跑的东西。
 
-在 macOS 上，TUI 打开时会临时切到当前可用的英文键盘布局，让字母快捷键不受中文拼音输入法拦截；退出或进入目标 agent 前会恢复打开 TUI 前的输入源。Linux 不修改系统输入源。
+在命令模式下，`ａ`、`／`、`？` 等全角按键也能触发快捷键。文本框会保留输入的原字符。
+
+在 macOS 上，TUI 会在启动、离开文本框，以及终端报告重新获得焦点时切到英文键盘。需要在文本框里输入中文时，可以手动切换。退出或进入目标 agent 前，TUI 会恢复启动时的输入源。
 
 在 Linux 上，`c` 复制 resume 命令依赖 `xclip`、`xsel` 或 `wl-clipboard`。无头机器通常一个都没有，这时 another 会直接说明剪贴板不可用，而不是谎报已复制；命令仍留在屏幕上，可以手动选中。
 
@@ -242,6 +244,8 @@ another export <session-id> --format markdown -o - # 完整对话
 ## 支持的 agent
 
 OpenCode V2 正式版与 V1 历史会话共用一个 `opencode` provider。another 默认向正式 V2 写入，同时继续读取 V1 的 `session` schema 和早期并行安装留下的 `opencode2.db`；列表、筛选和 setup 只出现一个 OpenCode，但恢复、重命名、归档、换目录和删除会按每条会话的真实存储与能力分派。旧配置中的 `opencode2`、`open-code-2` 和 `o2` 会自动映射到 `opencode`，不会移动或改写 agent 自己的数据库。
+
+OpenCode V2 会话要等当前回合结束后才能归档。已归档会话的子会话在默认列表中保持隐藏。
 
 持续实测范围是 **Pi、OpenCode、Claude Code、Codex、Antigravity 和 Qwen Code**；这六个进入每次发布的回归检查。CodeM 保留兼容适配并在 setup 中提供，但不承诺每个版本都在维护者环境完成端到端实测。Cursor、CommandCode 和 Hermes 的适配代码仍在，已有配置可继续使用，但 setup 不再向新用户提供这三项。首次 setup 不会根据本机残留数据自动全选，必须由用户手动选择要索引和展示的 agent。
 
@@ -308,7 +312,9 @@ setup 第二页用 `←→` 选标题语言（与第一页的界面语言互不�
 
 <img src="docs/assets/tui-batch.svg" width="100%" alt="another 批量命名确认页：原名到新名的对照表与折叠计数">
 
-OpenCode V2 可以在首次自动命名时直接执行同一规则，而不额外调用一次模型。适配器在 OpenCode 2.0.4 的 `title` hook 中把会话创建日期写进完整标题，避免先存下无日期标题、再等待重命名事件补日期。它随 another 二进制分发：在 `another setup` 第二页把 `OpenCode 标题插件` 那行打开，或运行 `another integrations install opencode`，another 会把插件写进 OpenCode V2 的 `plugins/another-title-policy/` 并记下自己写了什么。它只写这一个目录，从不改你的 `opencode.json(c)`——OpenCode V2 自己就会发现该目录。升级 another 后，用 `another integrations status opencode` 检查，再运行 `another integrations install opencode` 更新已装插件（或重新运行 setup）；被你手工改过的文件不会被覆盖。源码与细节见 [`integrations/opencode2-title-policy/`](integrations/opencode2-title-policy/)。Pi 走同一条路：another 自带一个扩展，在 `another setup` 第二页打开 `Pi 标题扩展` 那行，或运行 `another integrations install pi`，它会被写进 Pi 的 `extensions/another-title-policy/`——Pi 自己会发现该目录，another 不改你的 `settings.json`。扩展本身不生成标题：一轮结束（`agent_settled`）时调用 `another rename --auto`，策略、语言、标题 agent 都留在二进制里。源码见 [`integrations/pi-title-policy/`](integrations/pi-title-policy/)。Antigravity 同样自带适配器：`Antigravity 标题钩子` 那行打开，或运行 `another integrations install agy`，它会把一个 Stop 钩子组并进 Antigravity 自己的共享 `hooks.json`（`~/.gemini/config/hooks.json`，其他工具写入的组原样保留，一个字节都不动）；钩子在一轮空闲结束时调用 `another rename --auto`，策略、语言、标题 agent 都留在二进制里。钩子只在交互会话里触发（`--print` 不跑任何钩子），有排队的后续轮次时先不命名，留给下一轮空闲的回合；`another` 不在 PATH 里时失败只进 Antigravity 自己的日志。源码与细节见本仓库 `internal/integrations/agy.go`。Qwen Code 同样自带适配器：在 `another setup` 第二页打开 `Qwen Code 标题钩子` 那行，或运行 `another integrations install qwen`，它会把一个 Stop 钩子并进 Qwen Code 自己的共享 `settings.json`（`~/.qwen/settings.json`，其他设置与钩子的值都保留，但文件会按缩进 JSON、键名排序重新写出）；钩子在一轮空闲结束时调用 `another rename --auto`，策略、语言、标题 agent 都留在二进制里。源码与细节见本仓库 `internal/integrations/qwen.go`。Claude Code 没有可覆盖的标题 agent，也没有"会话已命名"事件，只能在会话结束之后改名：[`integrations/claude-code-title-hook/`](integrations/claude-code-title-hook/) 里的 SessionEnd 钩子调用 `another rename --auto`，写的是 Claude Code 自己的 `custom-title` 记录，所以它自己的列表里也认。已经手工命名过的会话会跳过，手动标题不会被覆盖；需要手工装。Codex 暂无稳定的原生标题策略接口，仍由 another 整理。
+OpenCode V2 可以在首次自动命名时直接执行同一规则，而不额外调用一次模型。适配器在 OpenCode 2.0.4 的 `title` hook 中把会话创建日期写进完整标题，避免先存下无日期标题、再等待重命名事件补日期。它随 another 二进制分发：在 `another setup` 第二页把 `OpenCode 标题插件` 那行打开，或运行 `another integrations install opencode`，another 会把插件写进 OpenCode V2 的 `plugins/another-title-policy/` 并记下自己写了什么。它只写这一个目录，从不改你的 `opencode.json(c)`——OpenCode V2 自己就会发现该目录。升级 another 后，用 `another integrations status opencode` 检查，再运行 `another integrations install opencode` 更新已装插件（或重新运行 setup）；被你手工改过的文件不会被覆盖。源码与细节见 [`integrations/opencode2-title-policy/`](integrations/opencode2-title-policy/)。Pi 走同一条路：another 自带一个扩展，在 `another setup` 第二页打开 `Pi 标题扩展` 那行，或运行 `another integrations install pi`，它会被写进 Pi 的 `extensions/another-title-policy/`——Pi 自己会发现该目录，another 不改你的 `settings.json`。扩展本身不生成标题：一轮结束（`agent_settled`）时调用 `another rename --auto`，策略、语言、标题 agent 都留在二进制里。源码见 [`integrations/pi-title-policy/`](integrations/pi-title-policy/)。Antigravity 同样自带适配器：`Antigravity 标题钩子` 那行打开，或运行 `another integrations install agy`，它会把一个 Stop 钩子组并进 Antigravity 自己的共享 `hooks.json`（`~/.gemini/config/hooks.json`，其他工具写入的组原样保留，一个字节都不动）；钩子在一轮空闲结束时调用 `another rename --auto`，策略、语言、标题 agent 都留在二进制里。钩子只在交互会话里触发（`--print` 不跑任何钩子），有排队的后续轮次时先不命名，留给下一轮空闲的回合；`another` 不在 PATH 里时失败只进 Antigravity 自己的日志。源码与细节见本仓库 `internal/integrations/agy.go`。Qwen Code 同样自带适配器：在 `another setup` 第二页打开 `Qwen Code 标题钩子` 那行，或运行 `another integrations install qwen`，它会把一个 Stop 钩子并进 Qwen Code 自己的共享 `settings.json`（`~/.qwen/settings.json`，其他设置与钩子的值都保留，但文件会按缩进 JSON、键名排序重新写出）；钩子在一轮空闲结束时调用 `another rename --auto`，策略、语言、标题 agent 都留在二进制里。源码与细节见本仓库 `internal/integrations/qwen.go`。
+
+Claude Code 在会话退出后应用标题策略。在 `another setup` 第二页启用「Claude Code 标题钩子」，或运行 `another integrations install claude-code-title-policy`，即可将 `SessionEnd` 钩子写入 Claude Code 的 `settings.json`。安装会原位替换旧脚本条目，保留其他设置和钩子。标题在后台更新，写入 Claude Code 原生的 `custom-title` 记录，并保留手工标题。详见[钩子说明](integrations/claude-code-title-hook/)。Codex 暂无稳定的原生标题策略接口，仍由 another 整理。
 
 这些适配器写下的标题会跟着会话变（动态标题），不会停在第一轮。another 自己写的标题满足下面任一条件就重新判断一次：会话在新的一天又有了活动（比如隔天继续），或者同一天里比上次命名多了 3 轮用户发言。重新判断时模型主要看最近几轮；话题没变就保留原来的「类型｜主题」，变了就换。标题开头的 `MMDD` 跟着最近一次活动走，所以今天续上的老会话会显示今天的日期；创建日期仍在列表的列里。没到条件的轮次不调用模型。手动起的标题一律保留：another 记下自己最后写过的标题，当前标题和它不一样就说明是别人改的，以后不再动；把标题清空即交还给自动命名。Pi、Antigravity、Qwen Code、Claude Code 走 `another rename --auto --if-stale`，记录存在 another 配置目录的 `title-marks/` 下；OpenCode 插件用插件自己的存储执行同一规则。Claude Code 的钩子只在会话结束时触发，所以它的标题在每次退出时更新。旧版本装的钩子仍带 `--skip-conforming`，这个参数继续可用，含义等同 `--if-stale --replace-native`；重新运行 setup 或 `another integrations install` 即可换成新钩子。
 
@@ -369,6 +375,7 @@ another paths unlink <旧目录>
 - `ui.path_depth`：该列保留的路径段数，默认 `3`，可取 1–8。
 - `ui.recent_days`：只列出最后一条消息在此天数内的会话，默认 `90`，`0` 表示不限。它只是**显示**范围——更早的会话仍在索引里，按 `t` 或改小这个值立刻能看到，不会删除、也不会重新扫描 agent 的存储。
 - `ui.last`：another 退出浏览器时写入的最后视图——agent 过滤、项目/全部范围、`t` 时间窗、`g` 分组——下次启动照此打开。由 another 自动写入，无需手改；删掉它即回到按当前目录推导的默认视图。
+- `ui.input_source`：默认 `auto`，在 macOS 上自动切换输入源。设为 `off` 后可手动控制。全角快捷键在所有平台上都有效。
 
 会话属于它**开始**的目录。agent 每一轮都会记录当前工作目录，中途 `cd` 进子目录、临时目录或另一个仓库都不改变归属；按项目过滤时，一个目录连同其子目录（Git 仓库则连同全部注册 worktree）算作同一个项目。
 

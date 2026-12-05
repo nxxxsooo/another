@@ -22,6 +22,10 @@ It depends on who owns the session, and the confirmation says which case you are
 
 The offer lasts only as long as the list. `another` keeps no trash directory of its own, `Esc` gives it up on the spot, and a path the agent has since written to again is never overwritten.
 
+## Claude Code
+
+**Titles update at session exit.** Enable **Claude Code title hook** in `another setup` or run `another integrations install claude-code-title-policy`. The hook runs the title policy in the background and preserves titles set with `/rename`. See the [hook guide](../integrations/claude-code-title-hook/README.md) for status, removal, and logs.
+
 ## Codex
 
 **Native title authority.** Current Codex clients persist the displayed name in `threads.name`, exposed as `thread.name` by the app-server API. The older `title` and `preview` columns and `session_index.jsonl` can disagree with that name. Another reads native names first and includes each name in its session's refresh fingerprint, so a rename is detected even when the transcript is unchanged. Unrelated database writes do not re-index every transcript. A store from before the native name column still uses its legacy catalogs.

@@ -22,6 +22,10 @@ Antigravity 的归档就是这样一格：它的存储里根本没有归档这�
 
 撤销机会只在当前列表内有效：Another 不留自己的回收站，按 `Esc` 即刻放弃，如果 agent 已经往同一路径写了新内容，也绝不覆盖。
 
+## Claude Code
+
+**退出会话时更新标题**。在 `another setup` 中启用「Claude Code 标题钩子」，或运行 `another integrations install claude-code-title-policy`。钩子在后台运行标题策略，保留用 `/rename` 手工起的标题。状态、移除方式和日志位置见[钩子说明](../integrations/claude-code-title-hook/README.md)。
+
 ## Codex
 
 **原生标题来源**。新版 Codex 客户端把显示名称保存在 `threads.name`，通过 app-server 接口的 `thread.name` 返回。旧 `title`、`preview` 字段和 `session_index.jsonl` 可能与它不一致。Another 优先读取原生名称，并将每条名称纳入对应会话的刷新指纹，即使转录没有变化，也能发现改名；无关数据库写入不会让所有转录重新索引。尚无原生名称字段的旧版存储仍使用其旧标题目录。

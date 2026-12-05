@@ -125,11 +125,14 @@ func (p *Provider) Discover(ctx context.Context, opts provider.DiscoverOpts) ([]
 	if err != nil {
 		return nil, err
 	}
-	query := `SELECT id, directory, COALESCE(title,''), COALESCE(parent_id,''), time_created, time_updated FROM session_v2`
+	parentArchived := "0"
+	activeWhere := ""
 	if hasArchive {
-		query += ` WHERE time_archived IS NULL`
+		activeWhere = ` WHERE child.time_archived IS NULL`
+		parentArchived = `EXISTS (SELECT 1 FROM session_v2 parent WHERE parent.id = child.parent_id AND parent.time_archived IS NOT NULL)`
 	}
-	rows, err := db.QueryContext(ctx, query+` ORDER BY time_updated DESC`)
+	rows, err := db.QueryContext(ctx, `SELECT id, directory, COALESCE(title,''), COALESCE(parent_id,''), time_created, time_updated, `+
+		parentArchived+` FROM session_v2 child`+activeWhere+` ORDER BY time_updated DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -137,7 +140,8 @@ func (p *Provider) Discover(ctx context.Context, opts provider.DiscoverOpts) ([]
 	var out []model.Summary
 	for rows.Next() {
 		var row sessionRow
-		if err := rows.Scan(&row.id, &row.project, &row.title, &row.parent, &row.created, &row.updated); err != nil {
+		var archived bool
+		if err := rows.Scan(&row.id, &row.project, &row.title, &row.parent, &row.created, &row.updated, &archived); err != nil {
 			return nil, err
 		}
 		if opts.ProjectFilter != "" && !strings.Contains(row.project, opts.ProjectFilter) {
@@ -168,7 +172,8 @@ func (p *Provider) Discover(ctx context.Context, opts provider.DiscoverOpts) ([]
 			CreatedAt: time.UnixMilli(row.created), UpdatedAt: time.UnixMilli(updated),
 			MessageCount: count, StoragePath: p.dbPath + "#" + row.id,
 			SourceMtime: stamp.UnixNano(), SourceSize: size, Kind: kind, ParentID: row.parent,
-			Migration: p.migration(db, row.id),
+			ParentArchived: archived,
+			Migration:      p.migration(db, row.id),
 		})
 		if opts.Limit > 0 && len(out) >= opts.Limit {
 			break
@@ -562,7 +567,11 @@ func (p *Provider) sendTitle(ctx context.Context, sessionID string, data []byte)
 }
 
 func (p *Provider) apiOnce(ctx context.Context, method, path string, data []byte) (string, error) {
-	cmd := exec.CommandContext(ctx, p.command, "api", method, path, "--data", string(data))
+	args := []string{"api", method, path}
+	if data != nil {
+		args = append(args, "--data", string(data))
+	}
+	cmd := exec.CommandContext(ctx, p.command, args...)
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }
@@ -626,6 +635,11 @@ func (p *Provider) ArchiveSession(ctx context.Context, ref provider.SessionRef, 
 	}
 	data, _ := json.Marshal(map[string]bool{"archived": archived})
 	return p.withSessionDirectory(ref.ID, func() error {
+		if archived {
+			if err := p.ensureSessionIdle(ctx, ref.ID); err != nil {
+				return fmt.Errorf("OpenCode archive: %w", err)
+			}
+		}
 		out, err := p.apiOnce(ctx, "PATCH", "/api/session/"+ref.ID, data)
 		if err != nil {
 			return fmt.Errorf("OpenCode archive: %w: %s", err, strings.TrimSpace(out))
@@ -635,6 +649,25 @@ func (p *Provider) ArchiveSession(ctx context.Context, ref provider.SessionRef, 
 		}
 		return nil
 	})
+}
+
+// The TUI's current-session check only sees its own environment. Ask the
+// shared service about running turns in other terminals before archiving.
+func (p *Provider) ensureSessionIdle(ctx context.Context, sessionID string) error {
+	out, err := p.apiOnce(ctx, "GET", "/api/session/active", nil)
+	if err != nil {
+		return fmt.Errorf("cannot check running sessions: %w: %s", err, strings.TrimSpace(out))
+	}
+	var result struct {
+		Data map[string]json.RawMessage `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(out), &result); err != nil || result.Data == nil {
+		return fmt.Errorf("cannot read OpenCode's running session status")
+	}
+	if _, running := result.Data[sessionID]; running {
+		return fmt.Errorf("session %s is running and cannot be archived", sessionID)
+	}
+	return nil
 }
 
 // An exit code of 0 can hide an HTTP error. Verify the session's native state

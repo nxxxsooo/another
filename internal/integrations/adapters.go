@@ -73,6 +73,15 @@ var adapters = []Adapter{
 		Remove:    RemoveQwen,
 		Consent:   func(i *config.Integrations) *bool { return &i.QwenTitlePolicy },
 	},
+	{
+		ID:        ClaudeCode,
+		Provider:  "claude-code",
+		ConfigDir: func(context.Context) string { return ClaudeSettingsDir() },
+		Status:    ClaudeTitleStatus,
+		Install:   InstallClaudeTitle,
+		Remove:    RemoveClaudeTitle,
+		Consent:   func(i *config.Integrations) *bool { return &i.ClaudeCodeTitlePolicy },
+	},
 }
 
 // Adapters lists every adapter another ships: the title adapters, then the

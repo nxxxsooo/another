@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -8,8 +10,34 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nxxxsooo/another/internal/config"
+	"github.com/nxxxsooo/another/internal/i18n"
 	"github.com/nxxxsooo/another/internal/integrations"
 )
+
+func TestClaudeTitleRowTogglesSeparatelyFromRecall(t *testing.T) {
+	m := pluginFixture(integrations.StateMissing)
+	m.selected["opencode2"] = false
+	m.selected["claude-code"] = true
+	path := filepath.Join(t.TempDir(), "settings.json")
+	m.plugins = []SetupPlugin{
+		{Integration: integrations.ClaudeCode, Provider: "claude-code", Supported: true, Dir: path, State: integrations.StateMissing},
+		{Integration: integrations.ClaudeCodeRecall, Provider: "claude-code", Supported: true, State: integrations.StateCurrent},
+	}
+	if m.wantsPlugin(integrations.ClaudeCode) {
+		t.Fatal("Claude title hook should start off")
+	}
+	next, _ := m.updateTitlePage(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("1")})
+	m = next.(setupModel)
+	if !m.wantsPlugin(integrations.ClaudeCode) || m.pluginTouched[integrations.ClaudeCodeRecall] {
+		t.Fatal("1 should toggle only the Claude title hook")
+	}
+	rows := ansi.Strip(m.pluginRows(160, false))
+	for _, want := range []string{txt.setupPluginLabelClaude, txt.setupRecallLabelClaude, "settings.json"} {
+		if !strings.Contains(rows, want) {
+			t.Fatalf("rows = %q, want %q", rows, want)
+		}
+	}
+}
 
 // pluginFixture is the title page with OpenCode 2 managed and an adapter
 // available to install into it.
@@ -71,7 +99,7 @@ func TestAgyPluginRowTogglesAndNamesItsFile(t *testing.T) {
 	if !m.wantsPlugin(integrations.Agy) {
 		t.Fatal("1 did not turn the agy hook on")
 	}
-	rows := ansi.Strip(m.pluginRows(72, false))
+	rows := ansi.Strip(m.pluginRows(120, false))
 	for _, want := range []string{txt.setupPluginLabelAgy, "/tmp/agy/config/hooks.json"} {
 		if !strings.Contains(rows, want) {
 			t.Fatalf("rows = %q, want %q", rows, want)
@@ -134,7 +162,7 @@ func TestRecallRowStartsOffAndSavesItsOwnConsent(t *testing.T) {
 	if !m.wantsPlugin(integrations.ClaudeCodeRecall) {
 		t.Fatal("1 did not turn the recall row on")
 	}
-	rows := ansi.Strip(m.pluginRows(72, false))
+	rows := ansi.Strip(m.pluginRows(120, false))
 	for _, want := range []string{txt.setupRecallLabelClaude, "/tmp/home/.claude.json"} {
 		if !strings.Contains(rows, want) {
 			t.Fatalf("rows = %q, want %q", rows, want)
@@ -306,7 +334,7 @@ func TestPluginRowWillNotOverwriteForeignFiles(t *testing.T) {
 // place a person sees it before it happens.
 func TestPluginRowNamesTheDirectory(t *testing.T) {
 	m := bothPluginsFixture(integrations.StateMissing, integrations.StateMissing)
-	rows := ansi.Strip(m.pluginRows(72, false))
+	rows := ansi.Strip(m.pluginRows(120, false))
 	for _, want := range []string{
 		"/tmp/opencode2/plugins/another-title-policy",
 		"/tmp/pi/agent/extensions/another-title-policy",
@@ -344,6 +372,119 @@ func TestTitlePageWithPluginRowStaysInsideTheTerminal(t *testing.T) {
 					}
 				}
 			}
+		}
+	}
+}
+
+func integrationTableFixture() setupModel {
+	m := pluginFixture(integrations.StateMissing)
+	m.titleOpts = []titleOption{
+		{name: txt.setupTitleOff}, {id: "opencode", name: "OpenCode", command: "opencode"},
+		{id: "claude-code", name: "Claude Code", command: "claude"},
+	}
+	m.titleCursor = 1
+	m.plugins = nil
+	for _, a := range integrations.Adapters() {
+		m.selected[a.Provider] = true
+		state := integrations.StateCurrent
+		if a.ID == integrations.ClaudeCode {
+			state = integrations.StateOutdated
+		}
+		p := SetupPlugin{Integration: a.ID, Provider: a.Provider, Supported: true, State: state,
+			Dir: filepath.Join("agents", a.Provider, "settings.json")}
+		m.plugins = append(m.plugins, p)
+		m.pluginWanted[a.ID] = pluginDefault(p, false)
+	}
+	return m
+}
+
+func TestSetupIntegrationTableAlignment(t *testing.T) {
+	previous := i18n.Current()
+	t.Cleanup(func() { applyLanguage(previous) })
+	for _, lang := range []string{"en", "zh"} {
+		SetLanguage(lang)
+		for _, tc := range []struct {
+			w, h int
+			path bool
+		}{
+			{120, 40, true}, {100, 40, true}, {80, 40, true},
+			{48, 40, true}, {80, 20, false}, {48, 20, false},
+		} {
+			t.Run(fmt.Sprintf("%s/%dx%d", lang, tc.w, tc.h), func(t *testing.T) {
+				m := integrationTableFixture()
+				m.width, m.height = tc.w, tc.h
+				view := ansi.Strip(m.View())
+				if got := lipgloss.Height(view); got > tc.h {
+					t.Fatalf("rendered %d lines in a %d-line terminal:\n%s", got, tc.h, view)
+				}
+				column := -1
+				rows := 0
+				for _, line := range strings.Split(view, "\n") {
+					if ansi.StringWidth(line) > tc.w {
+						t.Fatalf("line exceeds %d cells: %q", tc.w, line)
+					}
+					if !strings.Contains(line, "│") {
+						continue
+					}
+					if prefix, _, ok := strings.Cut(line, txt.setupPluginState); ok && column < 0 {
+						column = ansi.StringWidth(prefix)
+					}
+					if !strings.Contains(line, "●") {
+						continue
+					}
+					rows++
+					if key := strings.TrimSpace(strings.Split(line, "│")[1]); !strings.HasPrefix(key, fmt.Sprintf("%d ", rows)) {
+						t.Fatalf("row %d lost its toggle key: %q", rows, line)
+					}
+					state, _ := pluginState(m.plugins[rows-1].State)
+					prefix, _, ok := strings.Cut(line, state)
+					if !ok || ansi.StringWidth(prefix) != column {
+						t.Fatalf("row %d: state %q should start in column %d: %q", rows, state, column, line)
+					}
+				}
+				if rows != len(m.plugins) || !strings.Contains(view, txt.setupPluginSaveHint) {
+					t.Fatalf("table lost an adapter or its update hint:\n%s", view)
+				}
+				if path := strings.Contains(view, "settings.json"); path != tc.path {
+					t.Fatalf("path visibility = %v, want %v:\n%s", path, tc.path, view)
+				}
+				if tc.w >= 100 && tc.path && !strings.Contains(view, txt.setupPluginPath) {
+					t.Fatalf("wide window should have a path column:\n%s", view)
+				}
+				if tc.w == 48 && tc.path && !strings.Contains(view, "…") {
+					t.Fatalf("narrow window should shorten labels or paths:\n%s", view)
+				}
+				t.Logf("\n%s", view)
+				m.titleOpts = m.titleOpts[:1]
+				if got := lipgloss.Height(m.View()); got > tc.h {
+					t.Fatalf("page without title agents rendered %d lines in %d", got, tc.h)
+				}
+			})
+		}
+	}
+}
+
+func TestSetupIntegrationActionUsesSaveChoice(t *testing.T) {
+	for _, consent := range []bool{false, true} {
+		m := pluginFixture(integrations.StateOutdated)
+		p := m.plugins[0]
+		m.pluginConsented[p.Integration] = consent
+		m.pluginWanted[p.Integration] = pluginDefault(p, consent)
+		if got := m.pluginActionHint(m.plugins); got != txt.setupPluginSaveHint {
+			t.Fatalf("outdated adapter with saved consent %t should default to enabled: %q", consent, got)
+		}
+		m = m.togglePlugin(0)
+		if got := m.pluginActionHint(m.plugins); got != txt.setupPluginEnableHint {
+			t.Fatalf("disabled update hint = %q", got)
+		}
+	}
+	m := pluginFixture(integrations.StateModified)
+	if got := m.pluginActionHint(m.plugins); got != txt.setupPluginReviewHint {
+		t.Fatalf("edited adapter hint = %q", got)
+	}
+	for _, state := range []integrations.State{integrations.StateOutdated, integrations.StateModified, integrations.StateAdoptable} {
+		if _, style := pluginState(state); style.GetForeground() != twinTheme.warning {
+			t.Fatalf("%s is missing its warning colour", state)
 		}
 	}
 }

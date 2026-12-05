@@ -2,15 +2,65 @@ package codex_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/nxxxsooo/another/internal/model"
 	"github.com/nxxxsooo/another/internal/provider"
 	"github.com/nxxxsooo/another/internal/providers/codex"
 )
+
+func TestDiscoverTracksArchivedParentAcrossIncrementalScans(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("CODEX_HOME", home)
+	t.Setenv("CODEX_SQLITE_HOME", home)
+	sessions := filepath.Join(home, "sessions")
+	archived := filepath.Join(home, "archived_sessions")
+	for _, dir := range []string{sessions, archived} {
+		if err := os.Mkdir(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const parent = "0197f8a1-2b3c-7d4e-8f90-abcdef123456"
+	const child = "0197f8a1-2b3c-7d4e-8f90-abcdef123457"
+	cwd, err := json.Marshal(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := `{"type":"session_meta","payload":{"id":"` + child + `","cwd":` + string(cwd) +
+		`,"source":{"subagent":{"thread_spawn":{"parent_thread_id":"` + parent + `"}}}}}` + "\n"
+	if err := os.WriteFile(filepath.Join(sessions, "rollout-"+child+".jsonl"), []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p := codex.New()
+	opts := provider.DiscoverOpts{}
+	scan := func(wantArchived bool) model.Summary {
+		t.Helper()
+		rows, err := p.Discover(context.Background(), opts)
+		if err != nil || len(rows) != 1 || rows[0].ParentID != parent || rows[0].ParentArchived != wantArchived {
+			t.Fatalf("discover (archived=%t) = %+v, err=%v", wantArchived, rows, err)
+		}
+		row := rows[0]
+		opts.SkipSource = func(_ string, mtime, size int64) bool {
+			return mtime == row.SourceMtime && size == row.SourceSize
+		}
+		return row
+	}
+	scan(false)
+	archivePath := filepath.Join(archived, "rollout-"+parent+".jsonl.zst")
+	if err := os.WriteFile(archivePath, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	scan(true)
+	if err := os.Remove(archivePath); err != nil {
+		t.Fatal(err)
+	}
+	scan(false)
+}
 
 func writeRollout(t *testing.T, dir, name string) string {
 	t.Helper()

@@ -482,6 +482,7 @@ func TestArchiveUsesOfficialAPIAndVerifiesStoredState(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), "missing", "project")
 			storeDirectory(t, path, "ses_fixture", dir)
 			t.Setenv("SESSION_DIR", dir)
+			t.Setenv("ACTIVE_SESSIONS", `{"data":{}}`)
 			capture := filepath.Join(t.TempDir(), "args")
 			script := archiveStub(t, capture)
 			ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
@@ -536,6 +537,7 @@ func TestArchiveReportsARefusalTheCLIHides(t *testing.T) {
 	dir := t.TempDir()
 	storeDirectory(t, path, "ses_fixture", dir)
 	t.Setenv("SESSION_DIR", dir)
+	t.Setenv("ACTIVE_SESSIONS", `{"data":{}}`)
 	p := opencode2.NewAt(path, archiveStub(t, filepath.Join(t.TempDir(), "args")))
 	err := p.ArchiveSession(context.Background(), provider.SessionRef{ID: "ses_fixture"}, true)
 	if err == nil || !strings.HasPrefix(err.Error(), "OpenCode archive:") || !strings.Contains(err.Error(), "did not persist archived=true") {
@@ -543,11 +545,47 @@ func TestArchiveReportsARefusalTheCLIHides(t *testing.T) {
 	}
 }
 
+func TestArchiveChecksSharedServiceBeforeWriting(t *testing.T) {
+	requireShellStub(t)
+	for _, tc := range []struct {
+		name, active, want string
+	}{
+		{"running", `{"data":{"ses_fixture":{"type":"running"}}}`, "is running and cannot be archived"},
+		{"unknown", `{"_tag":"ServiceUnavailableError"}`, "cannot read OpenCode's running session status"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := fixtureDB(t)
+			addArchiveColumn(t, path)
+			dir := t.TempDir()
+			storeDirectory(t, path, "ses_fixture", dir)
+			t.Setenv("SESSION_DIR", dir)
+			t.Setenv("ACTIVE_SESSIONS", tc.active)
+			capture := filepath.Join(t.TempDir(), "args")
+			p := opencode2.NewAt(path, archiveStub(t, capture))
+			err := p.ArchiveSession(context.Background(), provider.SessionRef{ID: "ses_fixture"}, true)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("archive error = %v, want %q", err, tc.want)
+			}
+			if _, err := os.Stat(capture); !os.IsNotExist(err) {
+				t.Fatalf("archive PATCH was attempted: %v", err)
+			}
+		})
+	}
+}
+
 func archiveStub(t *testing.T, capture string) string {
 	t.Helper()
 	t.Setenv("CAPTURE", capture)
 	script := filepath.Join(t.TempDir(), "opencode2")
-	body := "#!/bin/sh\n[ -d \"$SESSION_DIR\" ] || exit 1\nprintf '%s\\n' \"$@\" > \"$CAPTURE\"\n"
+	body := `#!/bin/sh
+[ -d "$SESSION_DIR" ] || exit 1
+if [ "$2" = "GET" ]; then
+	[ "$#" -eq 3 ] && [ "$3" = "/api/session/active" ] || exit 2
+	printf '%s\n' "$ACTIVE_SESSIONS"
+	exit
+fi
+printf '%s\n' "$@" > "$CAPTURE"
+`
 	if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
 		t.Fatal(err)
 	}

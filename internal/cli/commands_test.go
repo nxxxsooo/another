@@ -523,10 +523,36 @@ func TestIntegrationsRecallKind(t *testing.T) {
 		t.Fatal("remove left the MCP server registered")
 	}
 
-	_, err = run(t, app, "integrations", "install", "claude-code", "--config-dir", dir)
-	wantErr(t, err, `no title adapter for "claude-code"`)
+	_, err = run(t, app, "integrations", "status", integrations.ClaudeCode, "--kind", "recall")
+	wantErr(t, err, `no recall adapter for "claude-code-title-policy"`)
 	_, err = run(t, app, "integrations", "status", "--kind", "skills")
 	wantErr(t, err, `unknown --kind "skills"`)
+}
+
+func TestClaudeTitleIntegrationUsesLiveSettings(t *testing.T) {
+	app := newTestApp(t, newFake(t, "claude-code"))
+	dir := filepath.Join(t.TempDir(), ".claude")
+	t.Setenv("CLAUDE_CONFIG_DIR", dir)
+	id := integrations.ClaudeCode
+	wantContains(t, mustRun(t, app, "integrations", "status", id), id, "not installed")
+	wantContains(t, mustRun(t, app, "integrations", "install", id), id, "installed")
+	wantContains(t, mustRun(t, app, "providers", "doctor"), "title adapter: installed")
+	settings, err := config.LoadSettings()
+	if err != nil || !settings.Integrations.ClaudeCodeTitlePolicy || settings.Integrations.ClaudeCodeRecall {
+		t.Fatalf("consent = %+v, %v", settings.Integrations, err)
+	}
+	if err := os.Remove(filepath.Join(dir, "settings.json")); err != nil {
+		t.Fatal(err)
+	}
+	wantContains(t, mustRun(t, app, "integrations", "status", id), id, "not installed")
+	wantContains(t, mustRun(t, app, "providers", "doctor"), "title adapter: not installed")
+	wantContains(t, mustRun(t, app, "integrations", "install", "claude-code"), id, "installed")
+	wantContains(t, mustRun(t, app, "integrations", "remove", id), "Removed")
+	wantContains(t, mustRun(t, app, "integrations", "status", id), id, "not installed")
+	settings, err = config.LoadSettings()
+	if err != nil || settings.Integrations.ClaudeCodeTitlePolicy {
+		t.Fatalf("consent after remove = %+v, %v", settings.Integrations, err)
+	}
 }
 
 // Each adapter is installed, recorded, and removed on its own: consent to one

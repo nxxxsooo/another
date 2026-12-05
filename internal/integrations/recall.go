@@ -467,7 +467,11 @@ func patchJSONC(file string, edit func(root *hujson.Object, newline string) erro
 	if err := edit(root, newline); err != nil {
 		return fmt.Errorf("edit %s: %w", util.TildePath(file), err)
 	}
-	if err := util.WriteFileAtomic(file, v.Pack(), mode); err != nil {
+	out := v.Pack()
+	if bytes.Equal(data, out) {
+		return nil
+	}
+	if err := util.WriteFileAtomic(file, out, mode); err != nil {
 		return fmt.Errorf("write %s: %w", util.TildePath(file), err)
 	}
 	return nil
@@ -562,12 +566,22 @@ func removeMember(obj *hujson.Object, path []string) {
 		if len(obj.Members) == 0 && strings.TrimSpace(string(obj.AfterExtra)) == "" {
 			obj.AfterExtra = nil
 		}
-		if n := len(obj.Members); n > 0 && trailing && obj.Members[n-1].Value.AfterExtra == nil {
-			obj.Members[n-1].Value.AfterExtra = hujson.Extra{}
+		if n := len(obj.Members); n > 0 {
+			restoreTrailingComma(&obj.Members[n-1].Value, &obj.AfterExtra, trailing)
 		}
 		if depth > 0 {
 			name = path[depth-1]
 		}
+	}
+}
+
+func restoreTrailingComma(last *hujson.Value, closing *hujson.Extra, trailing bool) {
+	switch {
+	case trailing && last.AfterExtra == nil:
+		last.AfterExtra = hujson.Extra{}
+	case !trailing && last.AfterExtra != nil:
+		*closing = append(last.AfterExtra, *closing...)
+		last.AfterExtra = nil
 	}
 }
 

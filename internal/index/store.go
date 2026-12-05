@@ -207,6 +207,7 @@ CREATE INDEX IF NOT EXISTS idx_migration_dedup_provider ON migration_dedup(provi
 		`ALTER TABLE sessions ADD COLUMN source_size INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE sessions ADD COLUMN project_label TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE session_sources ADD COLUMN project_label TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE session_sources ADD COLUMN parent_archived INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE content_index ADD COLUMN session_updated INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE content_index ADD COLUMN message_count INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE content_index ADD COLUMN storage_path TEXT NOT NULL DEFAULT ''`,
@@ -421,8 +422,8 @@ func upsertSource(tx *sql.Tx, summary model.Summary) error {
 	_, err := tx.Exec(`
 INSERT INTO session_sources
   (provider, id, storage_path, project_path, title, created_at, updated_at, message_count,
-   source_mtime, source_size, source_priority, kind, parent_id, project_label)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+   source_mtime, source_size, source_priority, kind, parent_id, project_label, parent_archived)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(provider, storage_path) DO UPDATE SET
   id=excluded.id,
   project_path=excluded.project_path,
@@ -435,10 +436,11 @@ ON CONFLICT(provider, storage_path) DO UPDATE SET
   source_priority=excluded.source_priority,
   kind=excluded.kind,
   parent_id=excluded.parent_id,
-  project_label=excluded.project_label`,
+  project_label=excluded.project_label,
+  parent_archived=excluded.parent_archived`,
 		summary.Provider, summary.ID, summary.StoragePath, summary.ProjectPath, summary.Title,
 		summary.CreatedAt.Unix(), summary.UpdatedAt.Unix(), summary.MessageCount,
-		summary.SourceMtime, summary.SourceSize, summary.SourcePriority, summary.Kind, summary.ParentID, summary.ProjectLabel)
+		summary.SourceMtime, summary.SourceSize, summary.SourcePriority, summary.Kind, summary.ParentID, summary.ProjectLabel, summary.ParentArchived)
 	if err != nil {
 		return err
 	}
@@ -476,12 +478,14 @@ WHERE source_rank = 1`, providerID); err != nil {
 	return promoteOrphanedChildren(tx, providerID)
 }
 
-// promoteOrphanedChildren shows a child session whose parent is not indexed.
+// promoteOrphanedChildren shows a child session whose parent is missing.
 // Hiding a child is only meaningful while its parent can be reached, because
 // the parent is the way back to it. A child naming a parent that is no longer
 // on disk — Codex Desktop leaves whole trees of them behind — is otherwise
 // reachable only by already knowing its ID, which is indistinguishable from
 // being lost.
+// A provider can report that the parent still exists in its native archive.
+// Those children keep their classification even while the parent is hidden.
 //
 // A child that names no parent at all keeps its classification: Codex marks
 // its guardian threads that way, and those are machine-written assessments of
@@ -496,6 +500,11 @@ WHERE provider = ? AND kind = ? AND COALESCE(parent_id, '') <> ''
   AND NOT EXISTS (
     SELECT 1 FROM sessions parent
     WHERE parent.provider = sessions.provider AND parent.id = sessions.parent_id
+  )
+  AND NOT EXISTS (
+    SELECT 1 FROM session_sources source
+    WHERE source.provider = sessions.provider AND source.id = sessions.id
+      AND source.parent_id = sessions.parent_id AND source.parent_archived = 1
   )`, model.SessionKindRoot, providerID, model.SessionKindSubagent)
 	return err
 }

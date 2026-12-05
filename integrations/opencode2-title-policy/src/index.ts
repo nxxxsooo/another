@@ -39,6 +39,7 @@ function wait(ms: number, signal: AbortSignal): Promise<void> {
 
 // A model may date its answer itself; the date is the plugin's to decide.
 const undated = (answer: string) => cleanGenerated(answer).replace(/^\d{4}｜/u, "")
+const sessionMissing = (error: unknown) => errorDetail(error).type === "Session.NotFoundError"
 
 const plugin = {
   id: "another.title-policy",
@@ -55,6 +56,14 @@ const plugin = {
     const failed = (event: string, sessionID: string | undefined, error: unknown, fields: Record<string, unknown> = {}) =>
       log(event, sessionID, { ...fields, error: errorDetail(error) })
     const owns = (session: { location: { directory: string; workspaceID?: string } }) => sameLocation(ctx.location, session.location)
+    const ownedSession = async (sessionID: string) => {
+      try {
+        const session = await ctx.session.get({ sessionID })
+        if (owns(session) && !session.parentID && session.time.archived == null) return session
+      } catch (error) {
+        if (!sessionMissing(error)) throw error
+      }
+    }
     const markKey = (sessionID: string) => `title-mark:${sessionID}`
     const markFor = async (sessionID: string) => parseMark(await ctx.storage.get(markKey(sessionID)))
 
@@ -77,7 +86,19 @@ const plugin = {
       requests.set(sessionID, { prompt, date })
       log("generation_started", sessionID)
       try {
-        const { text } = await ctx.session.generate({ sessionID, prompt }, request)
+        const { text } = await ctx.session.generate({ sessionID, prompt }, request).catch(async (error) => {
+          if (errorDetail(error).type !== "Session.AgentNotFoundError") throw error
+          // The host resolves the stored agent before the generate hook, and
+          // session.generate has no agent override. Use the title model on
+          // the agent-independent path for sessions with retired agents.
+          controller.signal.throwIfAborted()
+          const { data: titleAgent } = await ctx.agent.get({ agentID: "title" })
+          controller.signal.throwIfAborted()
+          return ctx.experimental.generate.text({
+            model: titleAgent.model,
+            prompt: `${titlePrompt(language, mmdd(date))}\n\n${prompt}`,
+          }, request)
+        })
         log("generation_succeeded", sessionID)
         return text
       } catch (error) {
@@ -138,8 +159,8 @@ const plugin = {
     const titleHook = await ctx.session.hook("title", async (event) => {
       let first = firsts.get(event.sessionID)
       if (!first) {
-        const session = await ctx.session.get({ sessionID: event.sessionID })
-        if (!owns(session) || session.parentID || session.title?.trim()) return
+        const session = await ownedSession(event.sessionID)
+        if (!session || session.title?.trim()) return
         const context = titleContext(await ctx.session.context({ sessionID: event.sessionID }))
         if (!context.users.length) return
         let resolve!: First["resolve"]
@@ -159,9 +180,9 @@ const plugin = {
     const writing = new Map<string, string>()
     const write = async (sessionID: string, expected: string | undefined, mark: Mark) => {
       if (controller.signal.aborted) return
-      const current = await ctx.session.get({ sessionID })
+      const current = await ownedSession(sessionID)
       // A move, manual rename, or disposed location invalidates a late answer.
-      if (controller.signal.aborted || !owns(current) || current.title !== expected) return
+      if (controller.signal.aborted || !current || current.title !== expected) return
       writing.set(sessionID, mark.title)
       try {
         if (mark.title !== current.title) await ctx.session.update({ sessionID, title: mark.title }, request)
@@ -174,13 +195,13 @@ const plugin = {
       if (repairing.has(sessionID)) return
       repairing.add(sessionID)
       try {
-        let session = await ctx.session.get({ sessionID })
-        if (!owns(session) || session.parentID) return
+        let session = await ownedSession(sessionID)
+        if (!session) return
         // Terminal execution events precede the status transition. Wait through
         // queued work so the prompt includes the completed assistant reply.
         await ctx.session.wait({ sessionID }, request)
-        session = await ctx.session.get({ sessionID })
-        if (!owns(session) || controller.signal.aborted) return
+        session = await ownedSession(sessionID)
+        if (!session || controller.signal.aborted) return
         if (!session.title?.trim()) {
           await wait(repairDelay, controller.signal)
           if (controller.signal.aborted) return
@@ -190,8 +211,8 @@ const plugin = {
         const unanswered = firsts.get(sessionID)
         if (unanswered) settleFirst(sessionID, unanswered, undefined)
         await settling.get(sessionID)
-        session = await ctx.session.get({ sessionID })
-        if (!owns(session) || controller.signal.aborted) return
+        session = await ownedSession(sessionID)
+        if (!session || controller.signal.aborted) return
         const context = titleContext(await ctx.session.context({ sessionID }))
         if (!context.users.length) return
         const previous = await markFor(sessionID)
@@ -233,7 +254,7 @@ const plugin = {
         })
         if (provisional && attempts === retryAttempts) log("retry_exhausted", sessionID, { attempts })
       } catch (error) {
-        failed("repair_failed", sessionID, error)
+        if (!sessionMissing(error)) failed("repair_failed", sessionID, error)
       } finally { repairing.delete(sessionID) }
     }
 
@@ -270,8 +291,8 @@ const plugin = {
                 continue
               }
               if (first) settleFirst(sessionID, first, undefined)
-              const session = await ctx.session.get({ sessionID })
-              if (!owns(session) || session.parentID || session.title !== incoming) continue
+              const session = await ownedSession(sessionID)
+              if (!session || session.title !== incoming) continue
               if ((await markFor(sessionID))?.title === incoming) continue
               const title = isRefusal(incoming) ? fallbackTitle(session.time.created, language)
                 : parsePartialTitle(incoming) ? finalizeTitle(incoming, session.time.created, language) : undefined

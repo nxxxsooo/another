@@ -20,7 +20,7 @@ import (
 // what a person is actually choosing. Naming none means every adapter another
 // ships, which is what an upgrade or a scripted reinstall wants.
 func (a *App) integrationsCmd() *cobra.Command {
-	validArgs := append(integrations.Providers(), integrations.RecallProviders()...)
+	validArgs := append(append(integrations.Providers(), integrations.RecallProviders()...), integrations.ClaudeCode)
 	cmd := &cobra.Command{
 		Use:   "integrations",
 		Short: "Adapters another installs into other agents",
@@ -61,6 +61,10 @@ func (a *App) integrationsCmd() *cobra.Command {
 		chosen := make([]integrations.Adapter, 0, len(args))
 		for _, name := range args {
 			adapter, ok := lookup(name)
+			if !ok {
+				adapter, ok = integrations.Find(name)
+				ok = ok && adapter.Of() == kind
+			}
 			if !ok {
 				return nil, fmt.Errorf("no %s adapter for %q: %s", kind, name, strings.Join(names, ", "))
 			}
@@ -220,6 +224,8 @@ func adapterLabel(adapter integrations.Adapter) string {
 		return "Antigravity title hooks"
 	case integrations.Qwen:
 		return "Qwen Code title hooks"
+	case integrations.ClaudeCode:
+		return "Claude Code title hook"
 	case integrations.ClaudeCodeRecall:
 		return "Claude Code session mentions"
 	case integrations.OpenCodeRecall:
