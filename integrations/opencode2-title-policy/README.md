@@ -51,7 +51,7 @@ The listener handles `session.idle` and terminal `session.execution.*` events:
 OpenCode 2.2.5 delivered execution completion without idle events in live testing.
 It waits for queued session work and any native title request before repair.
 Events and session state must match the instance's directory and workspace;
-foreign locations never make title-model calls. In-flight guards and persisted
+foreign, missing, and archived sessions never make title-model calls. In-flight guards and persisted
 turn marks coalesce completion/idle duplicates. A late answer is discarded after
 a move, manual rename, or plugin disposal.
 
@@ -85,9 +85,10 @@ strips that request to the title prompt alone — no agent instructions,
 conversation history, or tool definitions — so it costs about what a title
 should (around 1.5 KB). It routes like the session's own requests: the
 session's model, through every session HTTP/WebSocket routing and credential
-hook. No session is created. Standalone `generate.text` is not used: it
-bypasses those hooks and can return 401 even when the same model works in
-ordinary sessions.
+hook. No session is created. If the session's saved agent has been removed,
+OpenCode rejects the call before the hook can run. Only then does the plugin
+fall back to standalone `generate.text` with the configured title model
+(or OpenCode's default when unset).
 
 If the title model rejects the low reasoning variant OpenCode picks for it, the
 first attempt fails and the session's own model answers. Pin a variant to keep
