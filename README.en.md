@@ -208,7 +208,9 @@ The interface language and the title language are separate settings, and their `
 
 While the TUI runs it sets the terminal title to `another`, or `another setup` on the setup screen. On exit the title goes back to the working directory, and handing the terminal to another agent names that agent instead, so the tab always says what is actually running in it.
 
-On macOS, opening the TUI temporarily selects the current ASCII-capable keyboard layout so letter shortcuts are not intercepted by a Pinyin IME. The input source active before launch is restored on exit or before handing the terminal to the target agent. Linux input sources are left untouched.
+In command mode, full-width keys such as `ａ`, `／`, and `？` work as shortcuts. Text fields keep the characters you type.
+
+On macOS, the TUI selects an ASCII keyboard layout when it starts, when you leave a text field, and when the terminal reports that it regained focus. Switch to your IME manually if you want it in a text field. The TUI restores the original input source on exit, including when it opens a session in another agent.
 
 On Linux, `c` copies the resume command through `xclip`, `xsel`, or `wl-clipboard`. A headless box usually has none of them; another then says the clipboard is unavailable instead of reporting a copy that did not happen, and the command stays on screen to select by hand.
 
@@ -435,6 +437,7 @@ The configuration file is `~/.config/another/config.json`:
 - `ui.path_depth` — how many segments that column keeps. Defaults to `3`; 1–8 are accepted.
 - `ui.recent_days` — list only sessions whose last message is this recent. Defaults to `90`; `0` means no window. It is a **display** range: older sessions stay indexed, and pressing `t` or lowering the number shows them again. Nothing is deleted and no agent's store is rescanned.
 - `ui.last` — the view another writes when the browser closes (the agent filter, project/all scope, the `t` window, the `g` grouping), so the next launch opens the same way. Written by another, not edited by hand; remove it to fall back to the defaults derived from the current directory.
+- `ui.input_source` — `auto` (default) enables automatic input-source switching on macOS. Set it to `off` to keep manual control. Full-width shortcuts work on every platform in either mode.
 
 A session belongs to the directory it **started** in. Agents record their working directory on every turn, so moving into a subdirectory, a temporary path, or another repository mid-session does not change the owner; project filtering then covers a directory together with everything below it, and every registered worktree of a Git repository.
 

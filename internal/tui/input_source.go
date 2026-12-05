@@ -1,52 +1,71 @@
 package tui
 
-import "sync"
+import (
+	"context"
+	_ "embed"
+	"os/exec"
+	"runtime"
+	"strings"
+	"sync"
+	"time"
 
-// inputSourceAPI is the small native seam needed to keep browser shortcuts in
-// ASCII while another owns the terminal. Each copied source is retained and
-// must be released exactly once.
-type inputSourceAPI interface {
-	current() uintptr
-	asciiCapable() uintptr
-	selectSource(uintptr) int32
-	release(uintptr)
+	tea "github.com/charmbracelet/bubbletea"
+)
+
+//go:embed input_source.js
+var inputSourceScript string
+
+type inputSourceRunner func(args ...string) (string, error)
+type inputSourceDoneMsg struct{}
+
+// inputSources is owned by one TUI program. The mutex orders final restoration
+// after any running command and stops queued commands from switching after exit.
+type inputSources struct {
+	mu       sync.Mutex
+	run      inputSourceRunner
+	started  bool
+	closed   bool
+	original string
 }
 
-// temporarilyUseASCIIInputSource switches before Bubble Tea starts reading
-// keys and returns an idempotent restoration function. The operation is best
-// effort: unsupported platforms and unavailable system APIs keep their normal
-// input-source behavior rather than preventing the TUI from opening.
-func temporarilyUseASCIIInputSource() func() {
-	return temporarilyUseASCIIInputSourceWith(platformInputSourceAPI())
+func newInputSources(mode string) *inputSources {
+	if runtime.GOOS != "darwin" || (mode != "" && mode != "auto") {
+		return nil
+	}
+	return &inputSources{run: runInputSource}
 }
 
-func temporarilyUseASCIIInputSourceWith(api inputSourceAPI) func() {
-	noop := func() {}
-	if api == nil {
-		return noop
-	}
+func runInputSource(args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "/usr/bin/osascript", append([]string{"-l", "JavaScript", "-"}, args...)...)
+	cmd.Stdin = strings.NewReader(inputSourceScript)
+	out, err := cmd.Output()
+	return strings.TrimSpace(string(out)), err
+}
 
-	original := api.current()
-	if original == 0 {
-		return noop
+func (s *inputSources) asciiCmd() tea.Cmd {
+	return func() tea.Msg {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if !s.closed && (!s.started || s.original != "") {
+			previous, _ := s.run("ascii")
+			if !s.started {
+				s.original = previous
+			}
+			s.started = true
+		}
+		return inputSourceDoneMsg{}
 	}
-	ascii := api.asciiCapable()
-	if ascii == 0 {
-		api.release(original)
-		return noop
-	}
-	if status := api.selectSource(ascii); status != 0 {
-		api.release(ascii)
-		api.release(original)
-		return noop
-	}
-	api.release(ascii)
+}
 
-	var once sync.Once
-	return func() {
-		once.Do(func() {
-			api.selectSource(original)
-			api.release(original)
-		})
+func (s *inputSources) close() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.closed {
+		s.closed = true
+		if s.original != "" {
+			_, _ = s.run("restore", s.original)
+		}
 	}
 }
