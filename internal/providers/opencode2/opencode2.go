@@ -567,7 +567,11 @@ func (p *Provider) sendTitle(ctx context.Context, sessionID string, data []byte)
 }
 
 func (p *Provider) apiOnce(ctx context.Context, method, path string, data []byte) (string, error) {
-	cmd := exec.CommandContext(ctx, p.command, "api", method, path, "--data", string(data))
+	args := []string{"api", method, path}
+	if data != nil {
+		args = append(args, "--data", string(data))
+	}
+	cmd := exec.CommandContext(ctx, p.command, args...)
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }
@@ -631,6 +635,11 @@ func (p *Provider) ArchiveSession(ctx context.Context, ref provider.SessionRef, 
 	}
 	data, _ := json.Marshal(map[string]bool{"archived": archived})
 	return p.withSessionDirectory(ref.ID, func() error {
+		if archived {
+			if err := p.ensureSessionIdle(ctx, ref.ID); err != nil {
+				return fmt.Errorf("OpenCode archive: %w", err)
+			}
+		}
 		out, err := p.apiOnce(ctx, "PATCH", "/api/session/"+ref.ID, data)
 		if err != nil {
 			return fmt.Errorf("OpenCode archive: %w: %s", err, strings.TrimSpace(out))
@@ -640,6 +649,25 @@ func (p *Provider) ArchiveSession(ctx context.Context, ref provider.SessionRef, 
 		}
 		return nil
 	})
+}
+
+// The TUI's current-session check only sees its own environment. Ask the
+// shared service about running turns in other terminals before archiving.
+func (p *Provider) ensureSessionIdle(ctx context.Context, sessionID string) error {
+	out, err := p.apiOnce(ctx, "GET", "/api/session/active", nil)
+	if err != nil {
+		return fmt.Errorf("cannot check running sessions: %w: %s", err, strings.TrimSpace(out))
+	}
+	var result struct {
+		Data map[string]json.RawMessage `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(out), &result); err != nil || result.Data == nil {
+		return fmt.Errorf("cannot read OpenCode's running session status")
+	}
+	if _, running := result.Data[sessionID]; running {
+		return fmt.Errorf("session %s is running and cannot be archived", sessionID)
+	}
+	return nil
 }
 
 // An exit code of 0 can hide an HTTP error. Verify the session's native state
