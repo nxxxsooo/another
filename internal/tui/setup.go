@@ -285,11 +285,7 @@ func RunSetup(reg *registry.Registry, counts map[string]int, initial config.Sett
 	// The page renders in the language it is about to offer to change, so the
 	// interface it opens in is the one already configured.
 	restoreLanguage := applyLanguage(i18n.Lang(initial.UI.Language))
-	program := tea.NewProgram(start, tea.WithAltScreen(), tea.WithReportFocus())
-	restoreInputSource := temporarilyUseASCIIInputSource()
-	defer restoreInputSource()
-	final, err := program.Run()
-	restoreInputSource()
+	final, err := runInputModeTUI(start, initial.UI.InputSource)
 	// Setup either hands over to the browser, which sets its own title, or
 	// returns to the shell; neither should inherit the setup screen's title.
 	restoreWindowTitle(os.Stdout)
@@ -314,7 +310,7 @@ func RunSetup(reg *registry.Registry, counts map[string]int, initial config.Sett
 	saved.EnabledProviders = enabled
 	saved.TitleModel = model.titleModel()
 	saved.TitlePolicy.Language = string(model.language())
-	saved.UI = config.UI{Language: string(model.uiLanguage())}
+	saved.UI.Language = string(model.uiLanguage())
 	for _, p := range plugins {
 		if adapter, ok := integrations.Find(p.Integration); ok {
 			*adapter.Consent(&saved.Integrations) = model.wantsPlugin(p.Integration)

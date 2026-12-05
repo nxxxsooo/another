@@ -626,7 +626,7 @@ func (m modelState) updateOverlay(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	if m.overlay == overlayRename {
 		switch msg.String() {
-		case "ctrl+c", "q":
+		case "ctrl+c":
 			if m.cancel != nil {
 				m.cancel()
 			}

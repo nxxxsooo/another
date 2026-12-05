@@ -74,6 +74,9 @@ type TitlePolicy struct {
 // locale; absent means auto.
 type UI struct {
 	Language string `json:"language,omitempty"`
+	// InputSource sets macOS TUI input-source switching: "auto" (the
+	// default) or "off".
+	InputSource string `json:"input_source,omitempty"`
 	// PathBase is the directory a globally-listed row is read against. With
 	// every session on screen the rows come from unrelated trees, and what
 	// they share is stated on each one: a column of "Documents/sync/…" spends

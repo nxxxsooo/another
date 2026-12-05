@@ -370,11 +370,7 @@ func run(reg *registry.Registry, idx *index.Store, engine *migrate.Engine, initi
 		m.selected = &sel
 		m.loading = true
 	}
-	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithReportFocus())
-	restoreInputSource := temporarilyUseASCIIInputSource()
-	defer restoreInputSource()
-	final, runErr := p.Run()
-	restoreInputSource()
+	final, runErr := runInputModeTUI(m, uiCfg.InputSource)
 	if runErr != nil {
 		return runErr
 	}
