@@ -144,12 +144,14 @@ release:
 
     ## Compatibility
 
-    - On macOS, Doubao Keychain errors distinguish a missing item, unavailable
-      interaction (such as a locked keychain), and denied or canceled access,
-      and include the exit status when available.
-    - In the TUI, press `s` to retry discovery immediately after a failure.
-      The error clears once the affected provider refreshes successfully.
-      Automatic startup refresh still respects the retry delay.
+    - After upgrading, run `another integrations install claude-code-title-policy`
+      to replace the legacy Claude Code title script with the managed SessionEnd
+      hook. The installer preserves other Claude Code settings and hooks.
+    - If you use the OpenCode title plugin, run `another integrations install opencode`
+      after upgrading to pick up title recovery for sessions whose agent was retired.
+    - Full-width TUI shortcuts work on every platform. On macOS, the TUI switches
+      to an ASCII input source for shortcuts by default. Set `ui.input_source` to
+      `off` to keep manual control.
     - Building another from source requires Go 1.25 or newer.
 
     Coverage gaps are documented per platform: see
