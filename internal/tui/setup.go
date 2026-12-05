@@ -526,6 +526,8 @@ func pluginLabel(id string) string {
 		return txt.setupPluginLabelAgy
 	case integrations.Qwen:
 		return txt.setupPluginLabelQwen
+	case integrations.ClaudeCode:
+		return txt.setupPluginLabelClaude
 	case integrations.ClaudeCodeRecall:
 		return txt.setupRecallLabelClaude
 	case integrations.OpenCodeRecall:

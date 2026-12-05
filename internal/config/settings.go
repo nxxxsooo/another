@@ -42,10 +42,11 @@ type Settings struct {
 // permission and intent, not state: whether the files are actually in place,
 // current, or edited is read from the agent's configuration directory.
 type Integrations struct {
-	OpenCode2TitlePolicy bool `json:"opencode2_title_policy,omitempty"`
-	PiTitlePolicy        bool `json:"pi_title_policy,omitempty"`
-	AgyTitlePolicy       bool `json:"agy_title_policy,omitempty"`
-	QwenTitlePolicy      bool `json:"qwen_title_policy,omitempty"`
+	OpenCode2TitlePolicy  bool `json:"opencode2_title_policy,omitempty"`
+	PiTitlePolicy         bool `json:"pi_title_policy,omitempty"`
+	AgyTitlePolicy        bool `json:"agy_title_policy,omitempty"`
+	QwenTitlePolicy       bool `json:"qwen_title_policy,omitempty"`
+	ClaudeCodeTitlePolicy bool `json:"claude_code_title_policy,omitempty"`
 	// Recall adapters register another's MCP server with an agent.
 	ClaudeCodeRecall bool `json:"claude_code_recall,omitempty"`
 	OpenCodeRecall   bool `json:"opencode_recall,omitempty"`

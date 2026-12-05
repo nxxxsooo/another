@@ -350,6 +350,7 @@ type uiText struct {
 	setupPluginLabelPi       string
 	setupPluginLabelAgy      string
 	setupPluginLabelQwen     string
+	setupPluginLabelClaude   string
 	setupRecallLabelClaude   string
 	setupRecallLabelOpenCode string
 	setupRecallLabelQwen     string
@@ -676,6 +677,7 @@ var englishText = uiText{
 	setupPluginLabelPi:       "Pi title extension",
 	setupPluginLabelAgy:      "Antigravity title hooks",
 	setupPluginLabelQwen:     "Qwen Code title hooks",
+	setupPluginLabelClaude:   "Claude Code title hook",
 	setupRecallLabelClaude:   "Claude Code session @ mentions",
 	setupRecallLabelOpenCode: "OpenCode session @ mentions",
 	setupRecallLabelQwen:     "Qwen Code session @ mentions",
@@ -1001,6 +1003,7 @@ var chineseText = uiText{
 	setupPluginLabelPi:       "Pi 标题扩展",
 	setupPluginLabelAgy:      "Antigravity 标题钩子",
 	setupPluginLabelQwen:     "Qwen Code 标题钩子",
+	setupPluginLabelClaude:   "Claude Code 标题钩子",
 	setupRecallLabelClaude:   "Claude Code 会话 @ 引用",
 	setupRecallLabelOpenCode: "OpenCode 会话 @ 引用",
 	setupRecallLabelQwen:     "Qwen Code 会话 @ 引用",

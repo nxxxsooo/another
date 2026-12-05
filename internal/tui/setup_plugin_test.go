@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -10,6 +11,31 @@ import (
 	"github.com/nxxxsooo/another/internal/config"
 	"github.com/nxxxsooo/another/internal/integrations"
 )
+
+func TestClaudeTitleRowTogglesSeparatelyFromRecall(t *testing.T) {
+	m := pluginFixture(integrations.StateMissing)
+	m.selected["opencode2"] = false
+	m.selected["claude-code"] = true
+	path := filepath.Join(t.TempDir(), "settings.json")
+	m.plugins = []SetupPlugin{
+		{Integration: integrations.ClaudeCode, Provider: "claude-code", Supported: true, Dir: path, State: integrations.StateMissing},
+		{Integration: integrations.ClaudeCodeRecall, Provider: "claude-code", Supported: true, State: integrations.StateCurrent},
+	}
+	if m.wantsPlugin(integrations.ClaudeCode) {
+		t.Fatal("Claude title hook should start off")
+	}
+	next, _ := m.updateTitlePage(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("1")})
+	m = next.(setupModel)
+	if !m.wantsPlugin(integrations.ClaudeCode) || m.pluginTouched[integrations.ClaudeCodeRecall] {
+		t.Fatal("1 should toggle only the Claude title hook")
+	}
+	rows := ansi.Strip(m.pluginRows(160, false))
+	for _, want := range []string{txt.setupPluginLabelClaude, txt.setupRecallLabelClaude, "settings.json"} {
+		if !strings.Contains(rows, want) {
+			t.Fatalf("rows = %q, want %q", rows, want)
+		}
+	}
+}
 
 // pluginFixture is the title page with OpenCode 2 managed and an adapter
 // available to install into it.
