@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test, { after, before } from "node:test"
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import plugin from "./index.ts"
@@ -47,10 +47,11 @@ function deferred<T>() {
 async function harness(options: {
   title?: string; answer?: Answer | Answer[]; created?: number; parentID?: string; mark?: Mark;
   location?: Location; sessionLocation?: Location; messages?: Message[]; storage?: Map<string, unknown>;
+  archived?: number; getError?: Error; sessionGenerateError?: Error; standaloneAnswer?: string;
 } = {}) {
   const location = options.location ?? { directory: configRoot }
   const session = { title: options.title ?? "", location: options.sessionLocation ?? location,
-    parentID: options.parentID, time: { created: options.created ?? Date.now() } }
+    parentID: options.parentID, time: { created: options.created ?? Date.now(), archived: options.archived } }
   const state = { messages: options.messages ?? [user("msg_1")], answer: options.answer ?? "Fix｜Automatic title recovery" }
   const storage = options.storage ?? new Map<string, unknown>()
   if (options.mark) storage.set("title-mark:ses_test", options.mark)
@@ -60,6 +61,7 @@ async function harness(options: {
   const prompts: string[] = []
   const systems: string[] = []
   const sent: RequestEvent[] = []
+  const standalone: { prompt: string; model: unknown }[] = []
   let requests = 0
   const hooks: Record<string, (event: RequestEvent) => Promise<void>> = {}
   let reads = 0
@@ -94,19 +96,35 @@ async function harness(options: {
   }
   const ctx = {
     location,
-    agent: { transform: async () => ({ dispose: async () => {} }) },
+    agent: {
+      transform: async () => ({ dispose: async () => {} }),
+      get: async ({ agentID }: { agentID: string }) => {
+        assert.equal(agentID, "title")
+        return { data: { model: { id: "title-model", providerID: "title-provider", variant: "low" } } }
+      },
+    },
+    experimental: { generate: { text: async (input: { prompt: string; model: unknown }) => {
+      standalone.push(input)
+      assert.ok(options.standaloneAnswer)
+      return { text: options.standaloneAnswer }
+    } } },
     session: {
       hook: async (kind: string, callback: (event: RequestEvent) => Promise<void>) => { hooks[kind] = callback; return { dispose: async () => {} } },
       // session.generate carries the agent's whole context unless a hook trims it.
       generate: async ({ sessionID, prompt }: { sessionID: string; prompt: string }) => {
         requests++
+        if (options.sessionGenerateError) throw options.sessionGenerateError
         const answer = await ask("generate", { sessionID, system: [{ type: "text", text: "agent instructions" }],
           messages: [{ role: "user", content: [{ type: "text", text: "earlier conversation" }] },
             { role: "user", content: [{ type: "text", text: prompt }] }], tools: { shell: {} } })
         if (answer instanceof Error) throw answer
         return { text: typeof answer === "function" ? await answer() : answer }
       },
-      get: async () => { reads++; return { ...session } },
+      get: async () => {
+        reads++
+        if (options.getError) throw options.getError
+        return { ...session }
+      },
       wait: async () => {},
       context: async () => state.messages,
       update: async ({ title }: { title: string }) => {
@@ -142,7 +160,7 @@ async function harness(options: {
     session.title = title
     await idle({ type: "session.renamed", data: { sessionID: "ses_test", title } })
   }
-  return { title, native, state, session, prompts, systems, sent, updates, requests: () => requests, reads: () => reads,
+  return { title, native, state, session, prompts, systems, sent, standalone, updates, requests: () => requests, reads: () => reads,
     storage, mark, idle, emit, rename, cleanup }
 }
 
@@ -304,11 +322,58 @@ test("a failed periodic refresh can retry on the next turn", async () => {
     await until(() => f.mark() !== undefined)
     assert.equal(f.session.title, title)
     assert.equal(f.mark()?.provisional, true)
+    assert.equal(f.standalone.length, 0, "transient failures stay on the session's route")
     f.state.answer = "Fix｜Stripe timeout"
     f.state.messages.push(user("msg_2"))
     await f.idle()
     await until(() => f.session.title === `${today()}｜Fix｜Stripe timeout`)
     assert.equal(f.session.title, `${today()}｜Fix｜Stripe timeout`)
+  } finally { await f.cleanup() }
+})
+
+test("refresh uses the title model if OpenCode cannot resolve the session's retired agent", async () => {
+  const f = await harness({
+    title: `${yesterday()}｜Fix｜Stripe retries`,
+    sessionGenerateError: Object.assign(new Error('Agent not found: "lead"'), { _tag: "Session.AgentNotFoundError" }),
+    standaloneAnswer: "Fix｜Stripe timeout",
+  })
+  try {
+    await f.idle()
+    const expected = `${today()}｜Fix｜Stripe timeout`
+    await until(() => f.session.title === expected)
+    assert.equal(f.session.title, expected)
+    assert.equal(f.requests(), 1)
+    assert.equal(f.sent.length, 0, "agent resolution failed before the generate hook")
+    assert.equal(f.standalone.length, 1)
+    assert.deepEqual(f.standalone[0].model, { id: "title-model", providerID: "title-provider", variant: "low" })
+    assert.match(f.standalone[0].prompt, /Stripe retries/)
+    assert.doesNotMatch(f.standalone[0].prompt, /agent instructions|earlier conversation/)
+  } finally { await f.cleanup() }
+})
+
+test("global completion for a missing session is silent in every listening location", async () => {
+  const logPath = join(configRoot, "another", "opencode-title-policy.log")
+  const readLog = () => existsSync(logPath) ? readFileSync(logPath, "utf8") : ""
+  const before = readLog()
+  const getError = Object.assign(new Error(), { _tag: "Session.NotFoundError" })
+  const a = await harness({ getError, location: { directory: join(configRoot, "missing-a") } })
+  const b = await harness({ getError, location: { directory: join(configRoot, "missing-b") } })
+  try {
+    const event = { type: "session.execution.succeeded", location: undefined, data: { sessionID: "ses_deleted" } }
+    await Promise.all([a.idle(event), b.idle(event)])
+    assert.deepEqual([a.reads(), b.reads()], [1, 1])
+    assert.equal(a.requests() + b.requests(), 0)
+    assert.equal(readLog(), before)
+  } finally { await a.cleanup(); await b.cleanup() }
+})
+
+test("archived temporary title sessions are ignored before deletion", async () => {
+  const f = await harness({ archived: Date.now(), title: "another-title-suggestion" })
+  try {
+    await f.idle()
+    assert.equal(f.reads(), 1)
+    assert.equal(f.requests(), 0)
+    assert.deepEqual(f.updates, [])
   } finally { await f.cleanup() }
 })
 
