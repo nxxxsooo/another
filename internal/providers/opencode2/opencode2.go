@@ -125,11 +125,14 @@ func (p *Provider) Discover(ctx context.Context, opts provider.DiscoverOpts) ([]
 	if err != nil {
 		return nil, err
 	}
-	query := `SELECT id, directory, COALESCE(title,''), COALESCE(parent_id,''), time_created, time_updated FROM session_v2`
+	parentArchived := "0"
+	activeWhere := ""
 	if hasArchive {
-		query += ` WHERE time_archived IS NULL`
+		activeWhere = ` WHERE child.time_archived IS NULL`
+		parentArchived = `EXISTS (SELECT 1 FROM session_v2 parent WHERE parent.id = child.parent_id AND parent.time_archived IS NOT NULL)`
 	}
-	rows, err := db.QueryContext(ctx, query+` ORDER BY time_updated DESC`)
+	rows, err := db.QueryContext(ctx, `SELECT id, directory, COALESCE(title,''), COALESCE(parent_id,''), time_created, time_updated, `+
+		parentArchived+` FROM session_v2 child`+activeWhere+` ORDER BY time_updated DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -137,7 +140,8 @@ func (p *Provider) Discover(ctx context.Context, opts provider.DiscoverOpts) ([]
 	var out []model.Summary
 	for rows.Next() {
 		var row sessionRow
-		if err := rows.Scan(&row.id, &row.project, &row.title, &row.parent, &row.created, &row.updated); err != nil {
+		var archived bool
+		if err := rows.Scan(&row.id, &row.project, &row.title, &row.parent, &row.created, &row.updated, &archived); err != nil {
 			return nil, err
 		}
 		if opts.ProjectFilter != "" && !strings.Contains(row.project, opts.ProjectFilter) {
@@ -168,7 +172,8 @@ func (p *Provider) Discover(ctx context.Context, opts provider.DiscoverOpts) ([]
 			CreatedAt: time.UnixMilli(row.created), UpdatedAt: time.UnixMilli(updated),
 			MessageCount: count, StoragePath: p.dbPath + "#" + row.id,
 			SourceMtime: stamp.UnixNano(), SourceSize: size, Kind: kind, ParentID: row.parent,
-			Migration: p.migration(db, row.id),
+			ParentArchived: archived,
+			Migration:      p.migration(db, row.id),
 		})
 		if opts.Limit > 0 && len(out) >= opts.Limit {
 			break

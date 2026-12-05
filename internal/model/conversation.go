@@ -73,6 +73,7 @@ type Summary struct {
 	// Kind is "root" unless the provider marks this as a child/subagent session.
 	Kind           string `json:"kind,omitempty"`
 	ParentID       string `json:"parent_id,omitempty"`
+	ParentArchived bool   `json:"-"`                      // an archive filter hid the native parent
 	SourceMtime    int64  `json:"source_mtime,omitempty"` // nanoseconds since Unix epoch
 	SourceSize     int64  `json:"source_size,omitempty"`
 	SourcePriority int    `json:"-"` // provider preference when one session has multiple representations

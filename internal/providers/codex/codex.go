@@ -64,6 +64,9 @@ func (p *Provider) Discover(ctx context.Context, opts provider.DiscoverOpts) ([]
 	if err != nil {
 		return nil, err
 	}
+	if err := gui.loadArchivedParents(filepath.Dir(p.sessionsRoot)); err != nil {
+		return nil, fmt.Errorf("codex: read archived rollouts: %w", err)
+	}
 	err = filepath.WalkDir(p.sessionsRoot, func(path string, d os.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -409,7 +412,8 @@ func (p *Provider) summarizeFileWithGUI(path string, gui guiTitles) (model.Summa
 		ProjectLabel: gui.projects.label(project),
 		CreatedAt:    first, UpdatedAt: last, MessageCount: msgCount,
 		StoragePath: path, Kind: kind, ParentID: parentID,
-		SourceMtime: mtime, SourceSize: size,
+		ParentArchived: gui.archivedIDs[parentID],
+		SourceMtime:    mtime, SourceSize: size,
 		Migration: migration,
 	}, nil
 }

@@ -24,6 +24,8 @@ type guiTitles struct {
 	size            int64
 	projects        projectLabels
 	projectRevision uint64
+	archivedIDs     map[string]bool
+	archiveRevision uint64
 }
 
 func (p *Provider) loadGUITitles(ctx context.Context) (guiTitles, error) {
@@ -77,6 +79,34 @@ func (p *Provider) loadGUITitles(ctx context.Context) (guiTitles, error) {
 	}
 	out.projectRevision = out.projects.revision()
 	return out, nil
+}
+
+// Archived rollouts live outside sessionsRoot, so a parent can disappear from
+// discovery without changing its child's rollout. Fingerprint the native
+// archive catalog along with the active files to invalidate cached children.
+func (g *guiTitles) loadArchivedParents(root string) error {
+	entries, err := os.ReadDir(filepath.Join(root, "archived_sessions"))
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	g.archivedIDs = make(map[string]bool)
+	revision := sha256.New()
+	for _, entry := range entries {
+		name := entry.Name()
+		if !entry.IsDir() && strings.HasPrefix(name, "rollout-") &&
+			(strings.HasSuffix(name, ".jsonl") || strings.HasSuffix(name, ".jsonl.zst")) {
+			id := sessionIDFromRollout(strings.TrimSuffix(name, ".zst"))
+			g.archivedIDs[id] = true
+			_, _ = revision.Write([]byte(id + "\x00"))
+		}
+	}
+	if len(g.archivedIDs) > 0 {
+		g.archiveRevision = binary.LittleEndian.Uint64(revision.Sum(nil)[:8])
+	}
+	return nil
 }
 
 // loadNativeNames reads the same name returned by thread/read. The legacy
@@ -135,13 +165,13 @@ func (g *guiTitles) noteFile(path string) {
 
 func (g guiTitles) fingerprint(st os.FileInfo, path string) (int64, int64) {
 	mtime := st.ModTime().UnixNano()
-	projectRevision := g.projectRevision
+	catalogRevision := g.projectRevision ^ g.archiveRevision
 	if revision, ok := g.nativeRevisions[filepath.Clean(path)]; ok {
 		// SourceSize is an opaque index fingerprint, not a displayed byte count.
-		return mtime, int64((uint64(st.Size()) ^ revision ^ projectRevision) & ((1 << 63) - 1))
+		return mtime, int64((uint64(st.Size()) ^ revision ^ catalogRevision) & ((1 << 63) - 1))
 	}
 	if g.mtime > mtime {
 		mtime = g.mtime
 	}
-	return mtime, int64((uint64(st.Size()+g.size) ^ projectRevision) & ((1 << 63) - 1))
+	return mtime, int64((uint64(st.Size()+g.size) ^ catalogRevision) & ((1 << 63) - 1))
 }

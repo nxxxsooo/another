@@ -82,10 +82,15 @@ func (p *Provider) Discover(ctx context.Context, opts provider.DiscoverOpts) ([]
 		parentExpr = "parent_id"
 	}
 	activeWhere := ""
+	parentArchived := "0"
 	if sqliteColumnExists(db, "session", "time_archived") {
-		activeWhere = " WHERE time_archived IS NULL"
+		activeWhere = " WHERE child.time_archived IS NULL"
+		if hasParent {
+			parentArchived = `EXISTS (SELECT 1 FROM session parent WHERE parent.id = child.parent_id AND parent.time_archived IS NOT NULL)`
+		}
 	}
-	rows, err := db.Query(`SELECT id, directory, title, time_created, time_updated, ` + parentExpr + ` FROM session` + activeWhere + ` ORDER BY time_updated DESC`)
+	rows, err := db.QueryContext(ctx, `SELECT id, directory, title, time_created, time_updated, `+parentExpr+`, `+
+		parentArchived+` FROM session child`+activeWhere+` ORDER BY time_updated DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -104,7 +109,8 @@ func (p *Provider) Discover(ctx context.Context, opts provider.DiscoverOpts) ([]
 		var id string
 		var dir, title, parentID sql.NullString
 		var created, updated int64
-		if err := rows.Scan(&id, &dir, &title, &created, &updated, &parentID); err != nil {
+		var archived bool
+		if err := rows.Scan(&id, &dir, &title, &created, &updated, &parentID, &archived); err != nil {
 			return nil, err
 		}
 		dirStr := ""
@@ -136,7 +142,8 @@ func (p *Provider) Discover(ctx context.Context, opts provider.DiscoverOpts) ([]
 			CreatedAt: time.UnixMilli(created), UpdatedAt: time.UnixMilli(updated),
 			MessageCount: msgCount, StoragePath: p.dbPath + "#" + id,
 			SourceMtime: mtime, SourceSize: stampSize, Kind: kind, ParentID: parentID.String,
-			Migration: migration,
+			ParentArchived: archived,
+			Migration:      migration,
 		})
 		if opts.Limit > 0 && len(out) >= opts.Limit {
 			break
