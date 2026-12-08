@@ -24,14 +24,14 @@ func readCrushHookPayload(r io.Reader) (crushHookPayload, error) {
 		return payload, fmt.Errorf("read Crush hook payload: %w", err)
 	}
 	if len(data) > maxPayload {
-		return payload, fmt.Errorf("Crush hook payload exceeds %d bytes", maxPayload)
+		return payload, fmt.Errorf("crush hook payload exceeds %d bytes", maxPayload)
 	}
 	if err := json.Unmarshal(data, &payload); err != nil {
 		return payload, fmt.Errorf("invalid Crush hook payload: %w", err)
 	}
 	payload.SessionID = strings.TrimSpace(payload.SessionID)
 	if payload.SessionID == "" {
-		return payload, fmt.Errorf("Crush hook payload carries no session_id")
+		return payload, fmt.Errorf("crush hook payload carries no session_id")
 	}
 	event := strings.TrimSpace(payload.HookEventName)
 	if event == "" {

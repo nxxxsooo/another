@@ -107,8 +107,8 @@ func TestGlobalDataDirPrecedenceAndSandboxGuard(t *testing.T) {
 
 	t.Setenv("XDG_DATA_HOME", "")
 	t.Setenv("CRUSH_GLOBAL_DATA", "")
-	if got, want := GlobalDataDir(), defaultGlobalDataDir("linux", func(string) string { return "" }); got != filepath.Join(config.HomeDir(), ".local", "share", "crush") && want != "" {
-		// On Windows GlobalDataDir checks LOCALAPPDATA; verify defaultGlobalDataDir directly below.
+	if got, want := defaultGlobalDataDir("linux", func(string) string { return "" }), filepath.Join(config.HomeDir(), ".local", "share", "crush"); got != want {
+		t.Fatalf("linux defaultGlobalDataDir = %q, want %q", got, want)
 	}
 
 	winEnv := map[string]string{"LOCALAPPDATA": `C:\Users\alice\AppData\Local`, "USERPROFILE": `C:\Users\alice`}

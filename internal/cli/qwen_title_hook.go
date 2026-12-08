@@ -26,7 +26,7 @@ func readQwenStopPayload(r io.Reader) (qwenStopPayload, error) {
 		return qwenStopPayload{}, fmt.Errorf("read Stop payload: %w", err)
 	}
 	if len(data) > maxPayload {
-		return qwenStopPayload{}, fmt.Errorf("Stop payload exceeds %d bytes", maxPayload)
+		return qwenStopPayload{}, fmt.Errorf("stop payload exceeds %d bytes", maxPayload)
 	}
 	id, idle, err := parseHookPayload(data)
 	if err != nil {

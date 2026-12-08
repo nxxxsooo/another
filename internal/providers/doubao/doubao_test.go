@@ -478,10 +478,11 @@ func TestArchiveAndUnarchiveSession(t *testing.T) {
 			ops = append(ops, req.Body.Payload.OperateType)
 			success := !serverFail
 			if success {
-				if req.Body.Payload.OperateType == 8 {
+				switch req.Body.Payload.OperateType {
+				case 8:
 					status = statusArchived
 					cliListed = false
-				} else if req.Body.Payload.OperateType == 9 {
+				case 9:
 					status = statusActive
 					cliListed = true
 				}
