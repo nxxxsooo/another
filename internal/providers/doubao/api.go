@@ -12,7 +12,13 @@ import (
 	"github.com/google/uuid"
 )
 
-const apiBase = "https://www.doubao.com"
+const (
+	apiBase = "https://www.doubao.com"
+
+	statusActive   = 1
+	statusDeleted  = 2
+	statusArchived = 8
+)
 
 type apiClient struct {
 	http    *http.Client
@@ -200,4 +206,52 @@ func (c *apiClient) metadata(ctx context.Context) (map[string]metadata, error) {
 		cursor = response.Next
 	}
 	return nil, fmt.Errorf("doubao metadata pagination exceeded limit")
+}
+
+func (c *apiClient) setArchived(ctx context.Context, id string, archived bool) error {
+	op := 9
+	if archived {
+		op = 8
+	}
+	var response struct {
+		List []struct {
+			ID      string `json:"conversation_id"`
+			Success bool   `json:"success"`
+		} `json:"conversation_list"`
+	}
+	err := c.im(ctx, "/im/conversation/batch_operate", 1125, "batch_operate_conv_uplink_body", "batch_operate_conv_downlink_body", map[string]any{
+		"operate_type":         op,
+		"conversation_id_list": []string{id},
+	}, &response)
+	if err != nil {
+		return err
+	}
+	for _, item := range response.List {
+		if item.ID == id && item.Success {
+			return nil
+		}
+	}
+	action := "unarchive"
+	if archived {
+		action = "archive"
+	}
+	return fmt.Errorf("doubao %s failed for session %s", action, id)
+}
+
+func (c *apiClient) deleteConversation(ctx context.Context, id string) error {
+	var response struct {
+		Result map[string]bool `json:"result"`
+	}
+	err := c.im(ctx, "/im/conversation/batch_del_user_conv", 4171, "batch_delete_user_conversation_uplink_body", "batch_delete_user_conversation_downlink_body", map[string]any{
+		"conversation_id":   []string{id},
+		"conversation_type": 3,
+		"delete_all":        false,
+	}, &response)
+	if err != nil {
+		return err
+	}
+	if !response.Result[id] {
+		return fmt.Errorf("doubao delete failed for session %s", id)
+	}
+	return nil
 }

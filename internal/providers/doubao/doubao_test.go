@@ -433,6 +433,212 @@ func TestCLISessionPopulatesProjectPathAndResumeDir(t *testing.T) {
 	}
 }
 
+func TestArchiveAndUnarchiveSession(t *testing.T) {
+	status := statusActive
+	cliListed := true
+	serverFail := false
+	var ops []int
+
+	p := testProvider(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/samantha/conversation/list":
+			respond(t, w, listResponse("Native"))
+		case "/im/chain/recent_conv":
+			respond(t, w, map[string]any{
+				"status_code": 0,
+				"downlink_body": map[string]any{
+					"pull_recent_conv_chain_downlink_body": map[string]any{
+						"cells": []any{map[string]any{
+							"conversation": map[string]any{
+								"conversation_id":     testID,
+								"conversation_status": status,
+								"create_time":         "1789000000",
+								"conv_version":        "1789000000123456",
+							},
+						}},
+					},
+				},
+			})
+		case "/im/conversation/batch_operate":
+			var req struct {
+				Cmd  int `json:"cmd"`
+				Body struct {
+					Payload struct {
+						OperateType int      `json:"operate_type"`
+						IDs         []string `json:"conversation_id_list"`
+					} `json:"batch_operate_conv_uplink_body"`
+				} `json:"uplink_body"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				t.Fatal(err)
+			}
+			if req.Cmd != 1125 || len(req.Body.Payload.IDs) != 1 || req.Body.Payload.IDs[0] != testID {
+				t.Errorf("unexpected archive payload: %+v", req)
+			}
+			ops = append(ops, req.Body.Payload.OperateType)
+			success := !serverFail
+			if success {
+				if req.Body.Payload.OperateType == 8 {
+					status = statusArchived
+					cliListed = false
+				} else if req.Body.Payload.OperateType == 9 {
+					status = statusActive
+					cliListed = true
+				}
+			}
+			respond(t, w, map[string]any{
+				"status_code": 0,
+				"downlink_body": map[string]any{
+					"batch_operate_conv_downlink_body": map[string]any{
+						"conversation_list": []any{map[string]any{"conversation_id": testID, "success": success}},
+					},
+				},
+			})
+		default:
+			t.Errorf("unexpected endpoint %s", r.URL.Path)
+			w.WriteHeader(404)
+		}
+	})
+	p.listCLI = func(context.Context) (map[string]cliSession, error) {
+		if !cliListed {
+			return map[string]cliSession{}, nil
+		}
+		return map[string]cliSession{testID: {Title: "Native"}}, nil
+	}
+
+	ctx := context.Background()
+	ref := provider.SessionRef{ID: testID}
+
+	if err := p.ArchiveSession(ctx, ref, true); err != nil {
+		t.Fatalf("archive error = %v", err)
+	}
+	// Idempotent even when already archived and omitted from doubao --list.
+	if err := p.ArchiveSession(ctx, ref, true); err != nil {
+		t.Fatalf("idempotent archive error = %v", err)
+	}
+	if err := p.ArchiveSession(ctx, ref, false); err != nil {
+		t.Fatalf("unarchive error = %v", err)
+	}
+	if err := p.ArchiveSession(ctx, ref, false); err != nil {
+		t.Fatalf("idempotent unarchive error = %v", err)
+	}
+	if len(ops) != 2 || ops[0] != 8 || ops[1] != 9 {
+		t.Fatalf("operate_type sequence = %v, want [8 9]", ops)
+	}
+
+	serverFail = true
+	if err := p.ArchiveSession(ctx, ref, true); err == nil {
+		t.Fatal("expected error when server returns success=false")
+	}
+	serverFail = false
+
+	for _, bad := range []string{"bad-id", "99999999999999999"} {
+		if err := p.ArchiveSession(ctx, provider.SessionRef{ID: bad}, true); !errors.Is(err, provider.ErrNotFound) {
+			t.Fatalf("archive %q = %v, want ErrNotFound", bad, err)
+		}
+		if err := p.ArchiveSession(ctx, provider.SessionRef{ID: bad}, false); !errors.Is(err, provider.ErrNotFound) {
+			t.Fatalf("unarchive %q = %v, want ErrNotFound", bad, err)
+		}
+	}
+
+	status = statusDeleted
+	if err := p.ArchiveSession(ctx, ref, true); !errors.Is(err, provider.ErrNotFound) {
+		t.Fatalf("archive deleted = %v, want ErrNotFound", err)
+	}
+}
+
+func TestDeleteSession(t *testing.T) {
+	status := statusActive
+	cliListed := true
+	serverSuccess := true
+	deleteCalls := 0
+
+	p := testProvider(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/samantha/conversation/list":
+			respond(t, w, listResponse("Native"))
+		case "/im/chain/recent_conv":
+			respond(t, w, map[string]any{
+				"status_code": 0,
+				"downlink_body": map[string]any{
+					"pull_recent_conv_chain_downlink_body": map[string]any{
+						"cells": []any{map[string]any{
+							"conversation": map[string]any{
+								"conversation_id":     testID,
+								"conversation_status": status,
+								"create_time":         "1789000000",
+								"conv_version":        "1789000000123456",
+							},
+						}},
+					},
+				},
+			})
+		case "/im/conversation/batch_del_user_conv":
+			deleteCalls++
+			var req struct {
+				Cmd  int `json:"cmd"`
+				Body struct {
+					Payload struct {
+						IDs       []string `json:"conversation_id"`
+						Type      int      `json:"conversation_type"`
+						DeleteAll bool     `json:"delete_all"`
+					} `json:"batch_delete_user_conversation_uplink_body"`
+				} `json:"uplink_body"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				t.Fatal(err)
+			}
+			if req.Cmd != 4171 || req.Body.Payload.Type != 3 || req.Body.Payload.DeleteAll || len(req.Body.Payload.IDs) != 1 || req.Body.Payload.IDs[0] != testID {
+				t.Errorf("unexpected delete payload: %+v", req)
+			}
+			respond(t, w, map[string]any{
+				"status_code": 0,
+				"downlink_body": map[string]any{
+					"batch_delete_user_conversation_downlink_body": map[string]any{
+						"result": map[string]bool{testID: serverSuccess},
+					},
+				},
+			})
+		default:
+			t.Errorf("unexpected endpoint %s", r.URL.Path)
+			w.WriteHeader(404)
+		}
+	})
+	p.listCLI = func(context.Context) (map[string]cliSession, error) {
+		if !cliListed {
+			return map[string]cliSession{}, nil
+		}
+		return map[string]cliSession{testID: {Title: "Native"}}, nil
+	}
+
+	ctx := context.Background()
+	ref := provider.SessionRef{ID: testID}
+
+	if err := p.DeleteSession(ctx, ref); err != nil {
+		t.Fatalf("delete active error = %v", err)
+	}
+	// Deleting an archived Work session not in --list should also work.
+	status = statusArchived
+	cliListed = false
+	if err := p.DeleteSession(ctx, ref); err != nil {
+		t.Fatalf("delete archived error = %v", err)
+	}
+	if deleteCalls != 2 {
+		t.Fatalf("deleteCalls = %d, want 2", deleteCalls)
+	}
+
+	serverSuccess = false
+	if err := p.DeleteSession(ctx, ref); err == nil {
+		t.Fatal("expected error when server returns result=false")
+	}
+
+	for _, bad := range []string{"bad-id", "99999999999999999"} {
+		if err := p.DeleteSession(ctx, provider.SessionRef{ID: bad}); !errors.Is(err, provider.ErrNotFound) {
+			t.Fatalf("delete %q = %v, want ErrNotFound", bad, err)
+		}
+	}
+}
+
 func TestProjectPathContainment(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "chats")
 	workspace := filepath.Join(root, "2026-11-09", "new-chat-2")
