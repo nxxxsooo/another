@@ -207,32 +207,36 @@ func TestQwenInstallKeepsHooksSharingAnothersEntry(t *testing.T) {
 			t.Errorf("install lost %s:\n%s", want, data)
 		}
 	}
-	if strings.Count(string(data), "another rename") != 1 {
+	if strings.Count(string(data), QwenCommand) != 1 {
 		t.Fatalf("another's hook is not there exactly once:\n%s", data)
 	}
 }
 
 // A hook an earlier build installed is another's own: it reads as outdated,
-// and an ordinary install replaces it with the dynamic-title command.
+// and an ordinary install replaces it with the detached title-policy command.
 func TestQwenEarlierHookIsOutdatedAndUpgradedInPlace(t *testing.T) {
-	root := t.TempDir()
-	settings := filepath.Join(root, "settings.json")
-	body := `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"node keep.js"}]},{"hooks":[{"type":"command","command":"` +
-		qwenEarlierCommands[0] + `","name":"` + QwenName + `","timeout":180}]}]}}`
-	if err := os.WriteFile(settings, []byte(body), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	status := QwenStatus(root)
-	if status.State != StateOutdated {
-		t.Fatalf("earlier hook = %s, want outdated", status.State)
-	}
-	got, err := InstallQwen(status, "dev", "", false)
-	if err != nil || got.State != StateCurrent {
-		t.Fatalf("upgrade = %+v, %v", got, err)
-	}
-	data, _ := os.ReadFile(settings)
-	if strings.Count(string(data), "another rename") != 1 || strings.Contains(string(data), "--skip-conforming") || !strings.Contains(string(data), "node keep.js") {
-		t.Fatalf("upgraded settings:\n%s", data)
+	for _, earlier := range qwenEarlierCommands {
+		t.Run(earlier, func(t *testing.T) {
+			root := t.TempDir()
+			settings := filepath.Join(root, "settings.json")
+			body := `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"node keep.js"}]},{"hooks":[{"type":"command","command":"` +
+				earlier + `","name":"` + QwenName + `","timeout":180}]}]}}`
+			if err := os.WriteFile(settings, []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			status := QwenStatus(root)
+			if status.State != StateOutdated {
+				t.Fatalf("earlier hook = %s, want outdated", status.State)
+			}
+			got, err := InstallQwen(status, "dev", "", false)
+			if err != nil || got.State != StateCurrent {
+				t.Fatalf("upgrade = %+v, %v", got, err)
+			}
+			data, _ := os.ReadFile(settings)
+			if strings.Count(string(data), QwenCommand) != 1 || strings.Contains(string(data), "--hook-stdin") || !strings.Contains(string(data), "node keep.js") {
+				t.Fatalf("upgraded settings:\n%s", data)
+			}
+		})
 	}
 }
 
@@ -366,8 +370,19 @@ func TestQwenInstallCreatesTheFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(data), "another rename") {
+	if !strings.Contains(string(data), QwenCommand) {
 		t.Fatalf("the installed hook does not call another: %s", data)
+	}
+	var doc struct {
+		Hooks struct {
+			Stop []qwenMatcherEntry `json:"Stop"`
+		} `json:"hooks"`
+	}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Hooks.Stop) != 1 || len(doc.Hooks.Stop[0].Hooks) != 1 || doc.Hooks.Stop[0].Hooks[0].Timeout != 15 {
+		t.Fatalf("installed Stop hook = %+v, want timeout 15", doc.Hooks.Stop)
 	}
 	if runtime.GOOS != "windows" {
 		info, err := os.Stat(filepath.Join(root, "settings.json"))

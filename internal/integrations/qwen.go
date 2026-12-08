@@ -51,15 +51,15 @@ func QwenSettingsFile(configDir string) string {
 // QwenCommand is the hook command as this binary installs it. It is the whole
 // contract: whatever the hook holds instead is not what another wrote.
 //
-// --replace-native because Qwen Code names every conversation itself: a title
-// another does not own and that breaks the policy is Qwen Code's, not a
-// person's.
-const QwenCommand = "another rename --from qwen --auto --if-stale --replace-native --allow-current --refresh --hook-stdin"
+// It calls the detached title-policy hook so Qwen Code's Stop hook returns
+// immediately while another refreshes the title in the background.
+const QwenCommand = "another title-policy qwen"
 
 // qwenEarlierCommands are hook commands earlier builds installed. They are
 // still another's own writing, so they read as outdated rather than foreign
 // and an ordinary install replaces them.
 var qwenEarlierCommands = []string{
+	"another rename --from qwen --auto --if-stale --replace-native --allow-current --refresh --hook-stdin",
 	"another rename --from qwen --auto --skip-conforming --allow-current --refresh --hook-stdin",
 }
 
@@ -69,7 +69,7 @@ func isQwenCommand(command string) bool {
 }
 
 // QwenTimeoutSec is the timeout in seconds for the hook execution.
-const QwenTimeoutSec = 180
+const QwenTimeoutSec = 15
 
 type qwenHookSpec struct {
 	Type    string `json:"type"`
