@@ -526,6 +526,8 @@ func pluginLabel(id string) string {
 		return txt.setupPluginLabelClaude
 	case integrations.Crush:
 		return txt.setupPluginLabelCrush
+	case integrations.OMP:
+		return txt.setupPluginLabelOMP
 	case integrations.ClaudeCodeRecall:
 		return txt.setupRecallLabelClaude
 	case integrations.OpenCodeRecall:
@@ -1060,7 +1062,7 @@ func (m setupModel) foldLine(focused bool) string {
 // titleFoot is everything below the agent list: the language row, the adapter
 // rows, and the help line. compact drops the adapter paths, which is the only
 // thing here a short terminal can give up without losing a choice.
-func (m setupModel) titleFoot(width int, compact bool) string {
+func (m setupModel) titleFoot(width int, compact, singleLineHelp bool) string {
 	foot := "\n" + mutedStyle.Render(txt.setupTitleLanguage) + "  " + m.titleLanguageRow() + "\n"
 	// The policy line says the language is shared with OpenCode 2 and Pi. When
 	// their rows are on the page they say the same thing about real
@@ -1076,10 +1078,14 @@ func (m setupModel) titleFoot(width int, compact bool) string {
 	if m.err != "" {
 		foot += errStyle.Render("✗ "+m.err) + "\n"
 	}
+	help := txt.setupTitleHelpSave
 	if m.titleCursor > 0 {
-		return foot + mutedStyle.Render(txt.setupTitleHelpModel)
+		help = txt.setupTitleHelpModel
 	}
-	return foot + mutedStyle.Render(txt.setupTitleHelpSave)
+	if singleLineHelp {
+		return foot + ansi.Truncate(mutedStyle.Render(help), width, "…")
+	}
+	return foot + mutedStyle.Render(help)
 }
 
 func (m setupModel) titlePageBody(panel lipgloss.Style, width int) string {
@@ -1106,17 +1112,22 @@ func (m setupModel) titlePageBody(panel lipgloss.Style, width int) string {
 			return compactBody
 		}
 		oneLineHeading := ansi.Truncate(accentStyle.Render("another setup")+" · "+titleStyle.Render(txt.setupTitleTitle), width, "…") + "\n"
-		return oneLineHeading + mutedStyle.Render(txt.setupTitleNone) + "\n" +
+		fallback := oneLineHeading + mutedStyle.Render(txt.setupTitleNone) + "\n" +
 			m.pluginRows(width, true) + mutedStyle.Render(txt.setupTitleNoneHelp)
+		if lipgloss.Height(panel.Render(fallback)) <= m.height {
+			return fallback
+		}
+		return oneLineHeading + ansi.Truncate(mutedStyle.Render(txt.setupTitleNone), width, "…") + "\n" +
+			m.pluginRows(width, true) + ansi.Truncate(mutedStyle.Render(txt.setupTitleNoneHelp), width, "…")
 	}
 
-	foot := m.titleFoot(width, false)
+	foot := m.titleFoot(width, false, false)
 	// Same budget as the agent page: this list is every agent that can write a
 	// title, so it outgrows a short terminal for the same reason.
 	budget := m.height - lipgloss.Height(panel.Render(head+foot))
 	// Stacked paths give up their lines before the agent choices do.
 	if budget < 2 && m.anyPluginVisible() {
-		foot = m.titleFoot(width, true)
+		foot = m.titleFoot(width, true, false)
 		budget = m.height - lipgloss.Height(panel.Render(head+foot))
 		if budget < 2 {
 			head = heading
@@ -1124,6 +1135,10 @@ func (m setupModel) titlePageBody(panel lipgloss.Style, width int) string {
 			budget = m.height - lipgloss.Height(panel.Render(head+foot))
 			if budget < 1 {
 				head = ansi.Truncate(accentStyle.Render("another setup")+" · "+titleStyle.Render(txt.setupTitleTitle), width, "…") + "\n"
+				budget = m.height - lipgloss.Height(panel.Render(head+foot))
+			}
+			if budget < 1 {
+				foot = strings.TrimPrefix(m.titleFoot(width, true, true), "\n")
 				budget = m.height - lipgloss.Height(panel.Render(head+foot))
 			}
 		}

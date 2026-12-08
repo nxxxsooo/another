@@ -15,6 +15,7 @@ func TestNormalizeID(t *testing.T) {
 		"agy": "agy", "antigravity": "agy", "antigravity-cli": "agy", "antigravity_cli": "agy",
 		"qwen": "qwen", "qwen-code": "qwen", "qwencode": "qwen",
 		"crush": "crush", "CRUSH": "crush",
+		"omp": "omp", "oh-my-pi": "omp", "OH-MY-PI": "omp",
 	}
 	for in, want := range cases {
 		if got := registry.NormalizeID(in); got != want {
@@ -34,7 +35,7 @@ func TestSetupHidesRetiredAdaptersButKeepsThemRegistered(t *testing.T) {
 			t.Fatalf("%q left the registry: %v", id, err)
 		}
 	}
-	for _, id := range []string{"pi", "codex", "claude-code", "opencode", "agy", "qwen", "crush", "codem"} {
+	for _, id := range []string{"pi", "codex", "claude-code", "opencode", "agy", "qwen", "crush", "omp", "codem"} {
 		if registry.HiddenFromSetup(id) || registry.IsCompatibilityAdapter(id) {
 			t.Fatalf("%q is hidden or folded in setup", id)
 		}
@@ -88,6 +89,12 @@ func TestRegistryProviders(t *testing.T) {
 	}
 	if got := registry.CLICommand("crush"); got != "crush" {
 		t.Fatalf("crush CLI command = %q", got)
+	}
+	if p, err := reg.Get("oh-my-pi"); err != nil || p.ID() != "omp" || p.DisplayName() != "OMP" {
+		t.Fatalf("omp provider missing or misnamed: provider=%v err=%v", p, err)
+	}
+	if got := registry.CLICommand("omp"); got != "omp" {
+		t.Fatalf("omp CLI command = %q", got)
 	}
 	if p, err := reg.Get("doubao"); err != nil || p.DisplayName() != "Doubao" {
 		t.Fatalf("Doubao missing or incorrectly named: %v %v", p, err)

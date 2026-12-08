@@ -91,6 +91,15 @@ var adapters = []Adapter{
 		Remove:    RemoveCrushTitle,
 		Consent:   func(i *config.Integrations) *bool { return &i.CrushTitlePolicy },
 	},
+	{
+		ID:        OMP,
+		Provider:  "omp",
+		ConfigDir: func(context.Context) string { return OMPConfigDir() },
+		Status:    OMPStatus,
+		Install:   InstallOMP,
+		Remove:    RemoveOMP,
+		Consent:   func(i *config.Integrations) *bool { return &i.OMPTitlePolicy },
+	},
 }
 
 // Adapters lists every adapter another ships: the title adapters, then the
@@ -127,6 +136,9 @@ func ForProvider(provider string) (Adapter, bool) {
 	}
 	if provider == "qwen-code" || provider == "qwen_code" {
 		provider = "qwen"
+	}
+	if provider == "oh-my-pi" {
+		provider = "omp"
 	}
 	for _, a := range adapters {
 		if a.Provider == provider {

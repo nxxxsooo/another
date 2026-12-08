@@ -219,6 +219,6 @@ func (a *App) titlePolicyCmd() *cobra.Command {
 	doubao.Flags().BoolVar(&disable, "disable", false, "stop automatic titles")
 	doubao.Flags().BoolVar(&background, "background", false, "with --enable, install the long-lived event listener (removed by --disable)")
 	doubao.Flags().BoolVar(&watch, "watch", false, "listen for native completed-turn events until stopped")
-	cmd.AddCommand(doubao, a.claudeTitleHookCmd(), a.qwenTitleHookCmd(), a.crushTitleHookCmd())
+	cmd.AddCommand(doubao, a.claudeTitleHookCmd(), a.qwenTitleHookCmd(), a.crushTitleHookCmd(), a.ompTitleHookCmd())
 	return cmd
 }

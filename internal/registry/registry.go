@@ -16,6 +16,7 @@ import (
 	"github.com/nxxxsooo/another/internal/providers/cursor"
 	"github.com/nxxxsooo/another/internal/providers/doubao"
 	"github.com/nxxxsooo/another/internal/providers/hermes"
+	"github.com/nxxxsooo/another/internal/providers/omp"
 	"github.com/nxxxsooo/another/internal/providers/opencodeunified"
 	"github.com/nxxxsooo/another/internal/providers/pi"
 	"github.com/nxxxsooo/another/internal/providers/qwen"
@@ -76,6 +77,7 @@ func newRegistry(allowed map[string]bool) *Registry {
 		qwen.New(),
 		agy.New(),
 		crush.New(),
+		omp.New(),
 		doubao.New(),
 	}
 	providers := make([]provider.Provider, 0, len(available))
@@ -159,6 +161,7 @@ func CLICommand(id string) string {
 		"qwen":        "qwen",
 		"agy":         "agy",
 		"crush":       "crush",
+		"omp":         "omp",
 		"doubao":      "doubao",
 	}
 	return commands[NormalizeID(id)]
@@ -220,6 +223,7 @@ func NormalizeID(id string) string {
 		"qwen": "qwen", "qwen-code": "qwen", "qwencode": "qwen",
 		"agy": "agy", "antigravity": "agy", "antigravity-cli": "agy", "antigravity_cli": "agy",
 		"crush": "crush",
+		"omp":   "omp", "oh-my-pi": "omp",
 	}
 	if v, ok := replacements[id]; ok {
 		return v

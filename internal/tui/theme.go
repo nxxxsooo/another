@@ -51,6 +51,7 @@ var providerColors = map[string]lipgloss.Color{
 	"qwen":        charm(charmtone.Mauve),   // violet
 	"agy":         charm(charmtone.Mustard), // yellow
 	"crush":       charm(charmtone.Dolly),   // pink-coral
+	"omp":         charm(charmtone.Citron),  // chartreuse-yellow
 }
 
 // providerFallbacks colors an agent this build does not know about. Registry
