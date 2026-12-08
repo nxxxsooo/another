@@ -64,7 +64,7 @@ func TestProfileSelection(t *testing.T) {
 
 func TestCLIListParser(t *testing.T) {
 	got, err := parseCLIList("Sessions:\n" + testID + "  中文 title with  spaces\n99999999999999999\tOther\n" + testID + "  中文 title with  spaces\n")
-	if err != nil || len(got) != 2 || got[testID] != "中文 title with  spaces" || got["99999999999999999"] != "Other" {
+	if err != nil || len(got) != 2 || got[testID].Title != "中文 title with  spaces" || got["99999999999999999"].Title != "Other" {
 		t.Fatalf("parsed %v %v", got, err)
 	}
 	if _, err := parseCLIList(testID + " One\n" + testID + " Two"); err == nil {
@@ -76,6 +76,53 @@ func TestCLIListParser(t *testing.T) {
 	if _, err := parseCLIList("Please sign in"); err == nil {
 		t.Fatal("unexpected CLI output treated as empty sessions")
 	}
+}
+
+func TestCLIListJSONParser(t *testing.T) {
+	dirA := filepath.Join(t.TempDir(), "work", "reports")
+	dirB := filepath.Join(t.TempDir(), "work", "huatu")
+	payload := strings.Join([]string{
+		`[cli-chat] {"level":"info","eventName":"cli_task_started"}`,
+		`{"type":"result","subtype":"success","is_error":false,"result":{"type":"session_list","count":2,"sessions":[` +
+			`{"session_id":"` + testID + `","title":"  中文 title  ","cwd":` + jsonString(t, dirA+string(filepath.Separator)) + `},` +
+			`{"session_id":"99999999999999999","title":"Other","cwd":` + jsonString(t, dirB) + `}` +
+			`]}}`,
+		`[cli-chat] {"level":"info","eventName":"cli_task_finished"}`,
+	}, "\n")
+	got, err := parseCLIListJSON(payload)
+	if err != nil {
+		t.Fatalf("parseCLIListJSON error = %v", err)
+	}
+	if len(got) != 2 || got[testID].Title != "中文 title" || got[testID].CWD != filepath.Clean(dirA) || got["99999999999999999"].CWD != dirB {
+		t.Fatalf("parsed JSON = %+v", got)
+	}
+
+	emptyPayload := `{"type":"result","subtype":"success","is_error":false,"result":{"type":"session_list","count":0,"sessions":[]}}`
+	if empty, err := parseCLIListJSON(emptyPayload); err != nil || len(empty) != 0 {
+		t.Fatalf("empty session_list = %+v, %v", empty, err)
+	}
+
+	if _, err := parseCLIListJSON(`{"type":"result","subtype":"error","is_error":true,"result":{}}`); err == nil {
+		t.Fatal("expected error when is_error is true")
+	}
+	if _, err := parseCLIListJSON(`[cli-chat] {"level":"info"}`); err == nil {
+		t.Fatal("expected error when no session_list result envelope exists")
+	}
+	dupPayload := `{"type":"result","subtype":"success","is_error":false,"result":{"type":"session_list","count":2,"sessions":[` +
+		`{"session_id":"` + testID + `","title":"One","cwd":` + jsonString(t, dirA) + `},` +
+		`{"session_id":"` + testID + `","title":"One","cwd":` + jsonString(t, dirB) + `}]}}`
+	if _, err := parseCLIListJSON(dupPayload); err == nil {
+		t.Fatal("conflicting duplicate JSON entry accepted")
+	}
+}
+
+func jsonString(t *testing.T, v string) string {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }
 
 func TestExplicitProfileNeverFallsBack(t *testing.T) {
@@ -97,7 +144,9 @@ func testProvider(t *testing.T, handler http.HandlerFunc) *Provider {
 	p.base, p.http = s.URL, s.Client()
 	p.auth = func(context.Context, string) (http.Header, error) { return make(http.Header), nil }
 	p.cliInstalled = func() bool { return true }
-	p.listCLI = func(context.Context) (map[string]string, error) { return map[string]string{testID: "Native"}, nil }
+	p.listCLI = func(context.Context) (map[string]cliSession, error) {
+		return map[string]cliSession{testID: {Title: "Native"}}, nil
+	}
 	return p
 }
 
@@ -173,8 +222,8 @@ func TestScopedDiscoveryLoadAndRename(t *testing.T) {
 
 func TestAccountMismatchAndAuthFailureDoNotFallback(t *testing.T) {
 	p := testProvider(t, func(w http.ResponseWriter, r *http.Request) { respond(t, w, listResponse("Native")) })
-	p.listCLI = func(context.Context) (map[string]string, error) {
-		return map[string]string{"11111111111111111": "Native"}, nil
+	p.listCLI = func(context.Context) (map[string]cliSession, error) {
+		return map[string]cliSession{"11111111111111111": {Title: "Native"}}, nil
 	}
 	if _, err := p.Discover(context.Background(), provider.DiscoverOpts{}); err == nil || !strings.Contains(err.Error(), "same account") {
 		t.Fatalf("mismatch: %v", err)
@@ -199,8 +248,11 @@ func TestNonWorkCLIEntriesAreFiltered(t *testing.T) {
 		data["thread_list"] = append(data["thread_list"].([]any), map[string]any{"conversation": map[string]any{"conversation_id": "11111111111111111", "conversation_type": 1}})
 		respond(t, w, response)
 	})
-	p.listCLI = func(context.Context) (map[string]string, error) {
-		return map[string]string{testID: "Native", "11111111111111111": "Enterprise bot"}, nil
+	p.listCLI = func(context.Context) (map[string]cliSession, error) {
+		return map[string]cliSession{
+			testID:              {Title: "Native"},
+			"11111111111111111": {Title: "Enterprise bot"},
+		}, nil
 	}
 	c, profile, err := p.client(context.Background())
 	if err != nil {
@@ -344,6 +396,40 @@ func TestCookieDecryptionAndHeaders(t *testing.T) {
 		if _, err := desktopAuth(context.Background(), t.TempDir()); err == nil || !strings.Contains(err.Error(), "macOS") {
 			t.Fatalf("unsupported auth: %v", err)
 		}
+	}
+}
+
+func TestCLISessionPopulatesProjectPathAndResumeDir(t *testing.T) {
+	cwd := filepath.Join(t.TempDir(), "huatu", "reports")
+	p := testProvider(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/samantha/conversation/list":
+			respond(t, w, listResponse("CLI Session"))
+		case "/im/chain/recent_conv":
+			respond(t, w, map[string]any{"status_code": 0, "downlink_body": map[string]any{"pull_recent_conv_chain_downlink_body": map[string]any{"cells": []any{map[string]any{"conversation": map[string]any{"conversation_id": testID, "conversation_status": 1, "create_time": "1789000000", "conv_version": "1789000000123456"}}}}}})
+		case "/im/chain/single":
+			respond(t, w, map[string]any{"status_code": 0, "downlink_body": map[string]any{"pull_singe_chain_downlink_body": map[string]any{"messages": []any{
+				map[string]any{"message_id": "m1", "user_type": 1, "index_in_conv": "1", "content": `{"text":"Ping"}`},
+			}}}})
+		default:
+			w.WriteHeader(404)
+		}
+	})
+	p.listCLI = func(context.Context) (map[string]cliSession, error) {
+		return map[string]cliSession{testID: {Title: "CLI Session", CWD: cwd + string(filepath.Separator)}}, nil
+	}
+	ctx := context.Background()
+	rows, err := p.Discover(ctx, provider.DiscoverOpts{ProjectFilter: cwd})
+	if err != nil || len(rows) != 1 || rows[0].ProjectPath != cwd {
+		t.Fatalf("Discover with ProjectFilter: rows=%+v err=%v", rows, err)
+	}
+	conv, err := p.Load(ctx, provider.SessionRef{ID: testID})
+	if err != nil || conv.ProjectPath != cwd {
+		t.Fatalf("Load ProjectPath = %q, err = %v (want %q)", conv.ProjectPath, err, cwd)
+	}
+	cmd := p.ResumeCommand(provider.WriteResult{SessionID: testID, ProjectPath: conv.ProjectPath})
+	if !strings.Contains(cmd, "-C ") || !strings.Contains(cmd, cwd) {
+		t.Fatalf("ResumeCommand = %q, expected -C with %q", cmd, cwd)
 	}
 }
 

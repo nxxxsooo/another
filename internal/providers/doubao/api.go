@@ -109,6 +109,7 @@ type conversation struct {
 	Deleted      bool    `json:"deleted"`
 	Thread       string  `json:"-"`
 	DesktopLocal bool    `json:"-"`
+	CLICWD       string  `json:"-"`
 }
 
 func (c *apiClient) list(ctx context.Context) ([]conversation, error) {

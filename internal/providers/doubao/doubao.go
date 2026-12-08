@@ -26,7 +26,7 @@ type Provider struct {
 	http                              *http.Client
 	auth                              func(context.Context, string) (http.Header, error)
 	cliInstalled                      func() bool
-	listCLI                           func(context.Context) (map[string]string, error)
+	listCLI                           func(context.Context) (map[string]cliSession, error)
 }
 
 func New() *Provider {
@@ -145,7 +145,7 @@ func (p *Provider) nativeConversations(ctx context.Context, c *apiClient, profil
 	for id := range ids {
 		desktopIDs[id] = true
 	}
-	cliIDs := map[string]string{}
+	cliIDs := map[string]cliSession{}
 	if p.cliInstalled() {
 		cliIDs, err = p.listCLI(ctx)
 		if err != nil {
@@ -170,6 +170,7 @@ func (p *Provider) nativeConversations(ctx context.Context, c *apiClient, profil
 		matched[row.ID] = true
 		if ids[row.ID] && row.Type == 3 && !row.Deleted {
 			row.DesktopLocal = desktopIDs[row.ID]
+			row.CLICWD = cliIDs[row.ID].CWD
 			out = append(out, row)
 		}
 	}
@@ -195,6 +196,22 @@ func (p *Provider) summary(row conversation, m metadata, profile string) model.S
 	return model.Summary{ID: row.ID, Provider: ProviderID, Title: row.Name, Kind: model.SessionKindRoot,
 		CreatedAt: seconds(m.Created), UpdatedAt: seconds(row.Updated),
 		StoragePath: storage, SourceMtime: int64(m.Version) * 1000}
+}
+
+func (p *Provider) resolveProjectPath(profile string, row conversation) (string, error) {
+	if row.DesktopLocal {
+		projectPath, err := p.projectPath(profile, row.ID)
+		if err != nil {
+			return "", err
+		}
+		if projectPath != "" {
+			return projectPath, nil
+		}
+	}
+	if row.CLICWD != "" {
+		return filepath.Clean(row.CLICWD), nil
+	}
+	return "", nil
 }
 
 func (p *Provider) Discover(ctx context.Context, opts provider.DiscoverOpts) ([]model.Summary, error) {
@@ -226,11 +243,9 @@ func (p *Provider) Discover(ctx context.Context, opts provider.DiscoverOpts) ([]
 			continue
 		}
 		sm := p.summary(row, m, profile)
-		if row.DesktopLocal {
-			sm.ProjectPath, err = p.projectPath(profile, row.ID)
-			if err != nil {
-				return nil, err
-			}
+		sm.ProjectPath, err = p.resolveProjectPath(profile, row)
+		if err != nil {
+			return nil, err
 		}
 		if opts.ProjectFilter != "" && filepath.Clean(opts.ProjectFilter) != filepath.Clean(sm.ProjectPath) {
 			continue
@@ -303,11 +318,9 @@ func (p *Provider) load(ctx context.Context, ref provider.SessionRef, limit int)
 		return nil, err
 	}
 	sm := p.summary(row, meta[row.ID], profile)
-	if row.DesktopLocal {
-		sm.ProjectPath, err = p.projectPath(profile, row.ID)
-		if err != nil {
-			return nil, err
-		}
+	sm.ProjectPath, err = p.resolveProjectPath(profile, row)
+	if err != nil {
+		return nil, err
 	}
 	return &model.Conversation{ID: sm.ID, Provider: ProviderID, ProjectPath: sm.ProjectPath, Title: sm.Title, StoragePath: sm.StoragePath,
 		CreatedAt: sm.CreatedAt, UpdatedAt: sm.UpdatedAt, Messages: messages, MessageCount: len(messages)}, nil
