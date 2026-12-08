@@ -141,6 +141,62 @@ func TestQwenPluginRowTogglesAndNamesItsFile(t *testing.T) {
 	}
 }
 
+func TestCrushPluginRowTogglesAndNamesItsFile(t *testing.T) {
+	m := pluginFixture(integrations.StateMissing)
+	m.selected["opencode2"] = false
+	m.selected["crush"] = true
+	path := filepath.Join(t.TempDir(), "crush.json")
+	m.plugins = []SetupPlugin{{
+		Integration: integrations.Crush,
+		Provider:    "crush",
+		Supported:   true,
+		Dir:         path,
+		State:       integrations.StateMissing,
+	}}
+	if m.wantsPlugin(integrations.Crush) {
+		t.Fatal("the crush hook was going to be installed unasked")
+	}
+	next, _ := m.updateTitlePage(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("1")})
+	m = next.(setupModel)
+	if !m.wantsPlugin(integrations.Crush) {
+		t.Fatal("1 did not turn the crush hook on")
+	}
+	rows := ansi.Strip(m.pluginRows(120, false))
+	for _, want := range []string{txt.setupPluginLabelCrush, "crush.json"} {
+		if !strings.Contains(rows, want) {
+			t.Fatalf("rows = %q, want %q", rows, want)
+		}
+	}
+}
+
+func TestOMPPluginRowTogglesAndNamesItsDir(t *testing.T) {
+	m := pluginFixture(integrations.StateMissing)
+	m.selected["opencode2"] = false
+	m.selected["omp"] = true
+	dir := filepath.Join(t.TempDir(), "extensions", "another-title-policy")
+	m.plugins = []SetupPlugin{{
+		Integration: integrations.OMP,
+		Provider:    "omp",
+		Supported:   true,
+		Dir:         dir,
+		State:       integrations.StateMissing,
+	}}
+	if m.wantsPlugin(integrations.OMP) {
+		t.Fatal("the omp extension was going to be installed unasked")
+	}
+	next, _ := m.updateTitlePage(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("1")})
+	m = next.(setupModel)
+	if !m.wantsPlugin(integrations.OMP) {
+		t.Fatal("1 did not turn the omp extension on")
+	}
+	rows := ansi.Strip(m.pluginRows(120, false))
+	for _, want := range []string{txt.setupPluginLabelOMP, "another-title-policy"} {
+		if !strings.Contains(rows, want) {
+			t.Fatalf("rows = %q, want %q", rows, want)
+		}
+	}
+}
+
 // A recall row is an opt-in like any other: off until pressed, named for what
 // it does, and saved under its own consent.
 func TestRecallRowStartsOffAndSavesItsOwnConsent(t *testing.T) {

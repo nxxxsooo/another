@@ -5,6 +5,7 @@ package doubao
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -21,12 +22,17 @@ import (
 
 const ProviderID = "doubao"
 
+var (
+	_ provider.SessionArchiver = (*Provider)(nil)
+	_ provider.SessionDeleter  = (*Provider)(nil)
+)
+
 type Provider struct {
 	profile, profileRoot, chats, base string
 	http                              *http.Client
 	auth                              func(context.Context, string) (http.Header, error)
 	cliInstalled                      func() bool
-	listCLI                           func(context.Context) (map[string]string, error)
+	listCLI                           func(context.Context) (map[string]cliSession, error)
 }
 
 func New() *Provider {
@@ -145,7 +151,7 @@ func (p *Provider) nativeConversations(ctx context.Context, c *apiClient, profil
 	for id := range ids {
 		desktopIDs[id] = true
 	}
-	cliIDs := map[string]string{}
+	cliIDs := map[string]cliSession{}
 	if p.cliInstalled() {
 		cliIDs, err = p.listCLI(ctx)
 		if err != nil {
@@ -170,6 +176,7 @@ func (p *Provider) nativeConversations(ctx context.Context, c *apiClient, profil
 		matched[row.ID] = true
 		if ids[row.ID] && row.Type == 3 && !row.Deleted {
 			row.DesktopLocal = desktopIDs[row.ID]
+			row.CLICWD = cliIDs[row.ID].CWD
 			out = append(out, row)
 		}
 	}
@@ -197,6 +204,22 @@ func (p *Provider) summary(row conversation, m metadata, profile string) model.S
 		StoragePath: storage, SourceMtime: int64(m.Version) * 1000}
 }
 
+func (p *Provider) resolveProjectPath(profile string, row conversation) (string, error) {
+	if row.DesktopLocal {
+		projectPath, err := p.projectPath(profile, row.ID)
+		if err != nil {
+			return "", err
+		}
+		if projectPath != "" {
+			return projectPath, nil
+		}
+	}
+	if row.CLICWD != "" {
+		return filepath.Clean(row.CLICWD), nil
+	}
+	return "", nil
+}
+
 func (p *Provider) Discover(ctx context.Context, opts provider.DiscoverOpts) ([]model.Summary, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -222,15 +245,13 @@ func (p *Provider) Discover(ctx context.Context, opts provider.DiscoverOpts) ([]
 		if !ok || m.Status == 0 {
 			return nil, fmt.Errorf("doubao metadata is incomplete; keeping the existing index")
 		}
-		if m.Status != 1 {
+		if m.Status != statusActive {
 			continue
 		}
 		sm := p.summary(row, m, profile)
-		if row.DesktopLocal {
-			sm.ProjectPath, err = p.projectPath(profile, row.ID)
-			if err != nil {
-				return nil, err
-			}
+		sm.ProjectPath, err = p.resolveProjectPath(profile, row)
+		if err != nil {
+			return nil, err
 		}
 		if opts.ProjectFilter != "" && filepath.Clean(opts.ProjectFilter) != filepath.Clean(sm.ProjectPath) {
 			continue
@@ -295,7 +316,7 @@ func (p *Provider) load(ctx context.Context, ref provider.SessionRef, limit int)
 	if err != nil {
 		return nil, err
 	}
-	if meta[row.ID].Status != 1 {
+	if meta[row.ID].Status != statusActive {
 		return nil, provider.ErrNotFound
 	}
 	messages, err := c.messages(ctx, row.ID, limit)
@@ -303,11 +324,9 @@ func (p *Provider) load(ctx context.Context, ref provider.SessionRef, limit int)
 		return nil, err
 	}
 	sm := p.summary(row, meta[row.ID], profile)
-	if row.DesktopLocal {
-		sm.ProjectPath, err = p.projectPath(profile, row.ID)
-		if err != nil {
-			return nil, err
-		}
+	sm.ProjectPath, err = p.resolveProjectPath(profile, row)
+	if err != nil {
+		return nil, err
 	}
 	return &model.Conversation{ID: sm.ID, Provider: ProviderID, ProjectPath: sm.ProjectPath, Title: sm.Title, StoragePath: sm.StoragePath,
 		CreatedAt: sm.CreatedAt, UpdatedAt: sm.UpdatedAt, Messages: messages, MessageCount: len(messages)}, nil
@@ -348,4 +367,104 @@ func (p *Provider) RenameSession(ctx context.Context, ref provider.SessionRef, t
 		return fmt.Errorf("%w: Doubao accepted rename but the current title has not matched yet; refresh before retrying", provider.ErrPartial)
 	}
 	return nil
+}
+
+func hasWorkConversation(ctx context.Context, c *apiClient, id string) (bool, error) {
+	rows, err := c.list(ctx)
+	if err != nil {
+		return false, err
+	}
+	for _, row := range rows {
+		if row.ID == id && row.Type == 3 && !row.Deleted {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// ArchiveSession toggles Doubao's native cloud archive state for a Work or CLI
+// session in the selected account.
+func (p *Provider) ArchiveSession(ctx context.Context, ref provider.SessionRef, archived bool) error {
+	if !validID(ref.ID) {
+		return provider.ErrNotFound
+	}
+	c, profile, err := p.client(ctx)
+	if err != nil {
+		return err
+	}
+	if !archived {
+		ok, err := hasWorkConversation(ctx, c, ref.ID)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return provider.ErrNotFound
+		}
+		meta, err := c.metadata(ctx)
+		if err != nil {
+			return err
+		}
+		switch meta[ref.ID].Status {
+		case statusActive:
+			return nil
+		case statusArchived:
+			return c.setArchived(ctx, ref.ID, false)
+		default:
+			return provider.ErrNotFound
+		}
+	}
+
+	_, findErr := p.find(ctx, c, profile, ref)
+	if findErr != nil && !errors.Is(findErr, provider.ErrNotFound) {
+		return findErr
+	}
+	meta, err := c.metadata(ctx)
+	if err != nil {
+		return err
+	}
+	if errors.Is(findErr, provider.ErrNotFound) {
+		if meta[ref.ID].Status == statusArchived {
+			return nil
+		}
+		return provider.ErrNotFound
+	}
+	switch meta[ref.ID].Status {
+	case statusArchived:
+		return nil
+	case statusDeleted:
+		return provider.ErrNotFound
+	}
+	return c.setArchived(ctx, ref.ID, true)
+}
+
+// DeleteSession permanently deletes a scoped Doubao Work or CLI conversation
+// from the Doubao cloud store.
+func (p *Provider) DeleteSession(ctx context.Context, ref provider.SessionRef) error {
+	if !validID(ref.ID) {
+		return provider.ErrNotFound
+	}
+	c, profile, err := p.client(ctx)
+	if err != nil {
+		return err
+	}
+	if _, err := p.find(ctx, c, profile, ref); err != nil {
+		if !errors.Is(err, provider.ErrNotFound) {
+			return err
+		}
+		ok, listErr := hasWorkConversation(ctx, c, ref.ID)
+		if listErr != nil {
+			return listErr
+		}
+		if !ok {
+			return provider.ErrNotFound
+		}
+		meta, metaErr := c.metadata(ctx)
+		if metaErr != nil {
+			return metaErr
+		}
+		if meta[ref.ID].Status != statusArchived {
+			return provider.ErrNotFound
+		}
+	}
+	return c.deleteConversation(ctx, ref.ID)
 }

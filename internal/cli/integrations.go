@@ -226,6 +226,10 @@ func adapterLabel(adapter integrations.Adapter) string {
 		return "Qwen Code title hooks"
 	case integrations.ClaudeCode:
 		return "Claude Code title hook"
+	case integrations.Crush:
+		return "Crush title hook"
+	case integrations.OMP:
+		return "OMP title extension"
 	case integrations.ClaudeCodeRecall:
 		return "Claude Code session mentions"
 	case integrations.OpenCodeRecall:

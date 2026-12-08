@@ -36,11 +36,11 @@ const (
 	runtimeSuffix = ".runtime.json"
 )
 
-// sessionSidecars travel with the transcript. Qwen Code moves all three when it
-// archives a session and removes all three when it deletes one: the git
-// worktree the session runs in, the pull request it is reviewing, and the
-// append-only ledger of its prompt terminal.
-var sessionSidecars = []string{".worktree.json", ".pr.json", ".ledger.jsonl"}
+// sessionSidecars travel with the transcript. Qwen Code moves them when it
+// archives a session and removes them when it deletes one: the git worktree
+// the session runs in, the pull request it is reviewing, the append-only
+// ledger of its prompt terminal, and the title / prompt-time metadata files.
+var sessionSidecars = []string{".worktree.json", ".pr.json", ".ledger.jsonl", ".title.json", ".prompt-time.json"}
 
 type Provider struct {
 	root string
@@ -91,13 +91,15 @@ type part struct {
 }
 
 type transcript struct {
-	id        string
-	project   string
-	title     string
-	createdAt time.Time
-	updatedAt time.Time
-	messages  []model.Message
-	migration *model.MigrationMeta
+	id          string
+	project     string
+	title       string
+	nativeTitle string
+	titleSource string
+	createdAt   time.Time
+	updatedAt   time.Time
+	messages    []model.Message
+	migration   *model.MigrationMeta
 }
 
 func (p *Provider) Discover(ctx context.Context, opts provider.DiscoverOpts) ([]model.Summary, error) {
@@ -158,6 +160,7 @@ func isSessionPath(path string) bool {
 func scan(ctx context.Context, path string) (transcript, error) {
 	var rows []record
 	var migration *model.MigrationMeta
+	var nativeTitle, titleSource string
 	if err := util.ReadJSONLLines(path, 0, func(line []byte) error {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -166,11 +169,17 @@ func scan(ctx context.Context, path string) (transcript, error) {
 			migration = meta
 		}
 		var row record
-		if json.Unmarshal(line, &row) != nil || row.UUID == "" {
+		if json.Unmarshal(line, &row) != nil {
 			return nil
 		}
 		if meta := migrationFromPayload(row.SystemPayload); meta != nil {
 			migration = meta
+		}
+		if title, source, ok := parseCustomTitle(row); ok {
+			nativeTitle, titleSource = title, source
+		}
+		if row.UUID == "" {
+			return nil
 		}
 		rows = append(rows, row)
 		return nil
@@ -212,15 +221,6 @@ func scan(ctx context.Context, path string) (transcript, error) {
 			out.id = row.SessionID
 		}
 		origin.Note(row.CWD)
-		if row.Type == "system" && row.Subtype == "custom_title" {
-			var payload struct {
-				CustomTitle string `json:"customTitle"`
-			}
-			if json.Unmarshal(row.SystemPayload, &payload) == nil {
-				out.title = strings.TrimSpace(payload.CustomTitle)
-			}
-			continue
-		}
 		role, ok := qwenRole(row)
 		if !ok {
 			continue
@@ -242,10 +242,69 @@ func scan(ctx context.Context, path string) (transcript, error) {
 		}
 	}
 	out.project = origin.Path()
+	out.nativeTitle = nativeTitle
+	out.titleSource = titleSource
+	out.title = out.nativeTitle
 	if out.title == "" {
 		out.title = picker.TitleOr("(qwen session)")
 	}
 	return out, nil
+}
+
+func parseCustomTitle(row record) (title, source string, ok bool) {
+	if row.Type != "system" || row.Subtype != "custom_title" || len(row.SystemPayload) == 0 {
+		return "", "", false
+	}
+	var payload struct {
+		CustomTitle string `json:"customTitle"`
+		TitleSource string `json:"titleSource"`
+	}
+	if json.Unmarshal(row.SystemPayload, &payload) != nil {
+		return "", "", false
+	}
+	title = strings.TrimSpace(payload.CustomTitle)
+	if title == "" {
+		return "", "", false
+	}
+	return title, strings.TrimSpace(payload.TitleSource), true
+}
+
+// TitleInfo reads a Qwen transcript and returns the last non-empty native
+// custom_title and its titleSource ("manual", "auto", or ""), or empty strings
+// when no custom_title exists.
+func TitleInfo(ctx context.Context, path string) (title, source string, err error) {
+	if path == "" {
+		return "", "", fmt.Errorf("qwen: empty transcript path")
+	}
+	err = util.ReadJSONLLines(path, 0, func(line []byte) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		var row record
+		if json.Unmarshal(line, &row) != nil {
+			return nil
+		}
+		if t, s, ok := parseCustomTitle(row); ok {
+			title, source = t, s
+		}
+		return nil
+	})
+	return title, source, err
+}
+
+// NativeTitle returns the session's native custom_title, or "" when none exists.
+// Unlike Load and Discover, it never falls back to the first user prompt.
+func (p *Provider) NativeTitle(ctx context.Context, ref provider.SessionRef) (string, error) {
+	path := ref.StoragePath
+	if path == "" {
+		var err error
+		path, err = p.find(ref.ID, ref.ProjectPath)
+		if err != nil {
+			return "", err
+		}
+	}
+	title, _, err := TitleInfo(ctx, path)
+	return title, err
 }
 
 func migrationFromPayload(raw json.RawMessage) *model.MigrationMeta {
@@ -447,6 +506,12 @@ func (p *Provider) Write(_ context.Context, conv *model.Conversation, opts provi
 	if err := util.WriteFileAtomic(path, []byte(strings.Join(rows, "\n")+"\n"), 0o600); err != nil {
 		return nil, err
 	}
+	if title := strings.TrimSpace(conv.Title); title != "" {
+		if err := writeTitleSidecar(path, title, "manual"); err != nil {
+			_ = os.Remove(path)
+			return nil, err
+		}
+	}
 	return &provider.WriteResult{SessionID: id, StoragePath: path, ProjectPath: project}, nil
 }
 
@@ -495,11 +560,49 @@ func (p *Provider) RenameSession(_ context.Context, ref provider.SessionRef, tit
 	if err != nil {
 		return err
 	}
-	defer func() { _ = f.Close() }()
 	if _, err := f.Write(append(encoded, '\n')); err != nil {
+		_ = f.Close()
 		return fmt.Errorf("qwen: rename: %w", err)
 	}
-	return f.Sync()
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return writeTitleSidecar(path, title, "manual")
+}
+
+func titleSidecarPath(transcriptPath string) string {
+	return strings.TrimSuffix(transcriptPath, ".jsonl") + ".title.json"
+}
+
+func writeTitleSidecar(transcriptPath, title, source string) error {
+	title = strings.TrimSpace(title)
+	if title == "" {
+		return nil
+	}
+	if source == "" {
+		source = "manual"
+	}
+	const rfc3339Millis = "2006-01-02T15:04:05.000Z"
+	payload := struct {
+		Version     int    `json:"version"`
+		DisplayName string `json:"displayName"`
+		Source      string `json:"source"`
+		UpdatedAt   string `json:"updatedAt"`
+	}{
+		Version:     1,
+		DisplayName: title,
+		Source:      source,
+		UpdatedAt:   time.Now().UTC().Format(rfc3339Millis),
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	return util.WriteFileAtomic(titleSidecarPath(transcriptPath), data, 0o600)
 }
 
 func (p *Provider) CleanupWrite(_ context.Context, result provider.WriteResult) error {
@@ -510,10 +613,7 @@ func (p *Provider) CleanupWrite(_ context.Context, result provider.WriteResult) 
 	if !p.insideStore(path) || !isSessionPath(path) || filepath.Base(path) != result.SessionID+".jsonl" {
 		return fmt.Errorf("qwen: refusing cleanup outside session store: %s", path)
 	}
-	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	return nil
+	return errors.Join(remove(path), remove(titleSidecarPath(path)))
 }
 
 // insideStore reports whether a path belongs to this provider's session store.

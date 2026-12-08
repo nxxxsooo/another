@@ -101,3 +101,31 @@ func sameContent(path string, content []byte) bool {
 	existing, err := os.ReadFile(path)
 	return err == nil && bytes.Equal(existing, content)
 }
+
+func bundleStatus(configDir, dir string, b bundle) Status {
+	status := Status{ConfigDir: configDir, Dir: dir, State: StateMissing}
+	installed, err := readInstalled(status.Dir, b)
+	if err != nil || len(installed) == 0 {
+		return status
+	}
+	current := sameHashes(installed, b.Hashes())
+	saved, ok := readManifest(status.Dir, b)
+	if !ok {
+		if current {
+			status.State = StateAdoptable
+			return status
+		}
+		status.State = StateForeign
+		return status
+	}
+	status.Language, status.Version = saved.Language, saved.Version
+	switch {
+	case !sameHashes(installed, saved.Files):
+		status.State = StateModified
+	case current:
+		status.State = StateCurrent
+	default:
+		status.State = StateOutdated
+	}
+	return status
+}

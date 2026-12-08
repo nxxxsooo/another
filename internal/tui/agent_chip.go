@@ -54,6 +54,8 @@ var agentCodes = map[string]string{
 	"pi":          "PI",
 	"qwen":        "QWN",
 	"agy":         "AGY",
+	"crush":       "CRS",
+	"omp":         "OMP",
 }
 
 // allChipLabel marks the row that is not an agent at all. It takes the same

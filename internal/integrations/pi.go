@@ -51,31 +51,7 @@ var piBundle = bundle{
 // PiStatus reads the installed extension and compares it with the one this
 // binary ships.
 func PiStatus(configDir string) Status {
-	status := Status{ConfigDir: configDir, Dir: PiDir(configDir), State: StateMissing}
-	installed, err := readInstalled(status.Dir, piBundle)
-	if err != nil || len(installed) == 0 {
-		return status
-	}
-	current := sameHashes(installed, piBundle.Hashes())
-	saved, ok := readManifest(status.Dir, piBundle)
-	if !ok {
-		if current {
-			status.State = StateAdoptable
-			return status
-		}
-		status.State = StateForeign
-		return status
-	}
-	status.Language, status.Version = saved.Language, saved.Version
-	switch {
-	case !sameHashes(installed, saved.Files):
-		status.State = StateModified
-	case current:
-		status.State = StateCurrent
-	default:
-		status.State = StateOutdated
-	}
-	return status
+	return bundleStatus(configDir, PiDir(configDir), piBundle)
 }
 
 // InstallPi writes the shipped extension into Pi's agent directory and records

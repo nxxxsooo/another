@@ -226,11 +226,11 @@ func editClaudeTitle(file string, install, force bool) error {
 				}
 				continue
 			}
-			removeClaudeArrayElement(entry.hooks, entry.hookIndex)
+			removeJSONCArrayElement(entry.hooks, entry.hookIndex)
 			if len(entry.hooks.Elements) == 0 && len(entry.group.Members) == 1 &&
 				strings.TrimSpace(string(entry.hooks.AfterExtra)) == "" &&
 				strings.TrimSpace(string(entry.group.AfterExtra)) == "" {
-				removeClaudeArrayElement(event, entry.groupIndex)
+				removeJSONCArrayElement(event, entry.groupIndex)
 			}
 		}
 		if len(entries) != 0 && len(event.Elements) == 0 && strings.TrimSpace(string(event.AfterExtra)) == "" {
@@ -240,7 +240,7 @@ func editClaudeTitle(file string, install, force bool) error {
 	})
 }
 
-func removeClaudeArrayElement(array *hujson.Array, i int) {
+func removeJSONCArrayElement(array *hujson.Array, i int) {
 	trailing := array.Elements[len(array.Elements)-1].AfterExtra != nil
 	array.Elements = slices.Delete(array.Elements, i, i+1)
 	if n := len(array.Elements); n > 0 {

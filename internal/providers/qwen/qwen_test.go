@@ -127,7 +127,7 @@ func TestArchiveCarriesTheWholeSessionBothWays(t *testing.T) {
 	p := qwen.New()
 	chats, id := filepath.Join(root, "projects", "-p", "chats"), sessionID
 	writeSession(t, chats, id)
-	for _, suffix := range []string{".worktree.json", ".pr.json", ".ledger.jsonl"} {
+	for _, suffix := range []string{".worktree.json", ".pr.json", ".ledger.jsonl", ".title.json", ".prompt-time.json"} {
 		writeFile(t, filepath.Join(chats, id+suffix), "{}")
 	}
 	ref := provider.SessionRef{ID: id, StoragePath: filepath.Join(chats, id+".jsonl"), ProjectPath: "/p"}
@@ -135,7 +135,7 @@ func TestArchiveCarriesTheWholeSessionBothWays(t *testing.T) {
 	if err := p.ArchiveSession(context.Background(), ref, true); err != nil {
 		t.Fatal(err)
 	}
-	for _, suffix := range []string{".jsonl", ".worktree.json", ".pr.json", ".ledger.jsonl"} {
+	for _, suffix := range []string{".jsonl", ".worktree.json", ".pr.json", ".ledger.jsonl", ".title.json", ".prompt-time.json"} {
 		if _, err := os.Stat(filepath.Join(chats, "archive", id+suffix)); err != nil {
 			t.Fatalf("%s did not reach the archive: %v", suffix, err)
 		}
@@ -153,7 +153,7 @@ func TestArchiveCarriesTheWholeSessionBothWays(t *testing.T) {
 	if err := p.ArchiveSession(context.Background(), ref, false); err != nil {
 		t.Fatal(err)
 	}
-	for _, suffix := range []string{".jsonl", ".worktree.json", ".pr.json", ".ledger.jsonl"} {
+	for _, suffix := range []string{".jsonl", ".worktree.json", ".pr.json", ".ledger.jsonl", ".title.json", ".prompt-time.json"} {
 		if _, err := os.Stat(filepath.Join(chats, id+suffix)); err != nil {
 			t.Fatalf("%s did not come back: %v", suffix, err)
 		}
@@ -225,7 +225,7 @@ func TestDeleteRemovesEverySessionArtifact(t *testing.T) {
 	project := filepath.Join(root, "projects", "-p")
 	chats, id := filepath.Join(project, "chats"), sessionID
 	writeSession(t, chats, id)
-	for _, suffix := range []string{".worktree.json", ".pr.json", ".ledger.jsonl"} {
+	for _, suffix := range []string{".worktree.json", ".pr.json", ".ledger.jsonl", ".title.json", ".prompt-time.json"} {
 		writeFile(t, filepath.Join(chats, id+suffix), "{}")
 	}
 	writeFile(t, filepath.Join(chats, id+".runtime.json"), fmt.Sprintf(
@@ -238,7 +238,7 @@ func TestDeleteRemovesEverySessionArtifact(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, suffix := range []string{".jsonl", ".worktree.json", ".pr.json", ".ledger.jsonl", ".runtime.json"} {
+	for _, suffix := range []string{".jsonl", ".worktree.json", ".pr.json", ".ledger.jsonl", ".title.json", ".prompt-time.json", ".runtime.json"} {
 		if _, err := os.Stat(filepath.Join(chats, id+suffix)); !os.IsNotExist(err) {
 			t.Fatalf("%s survived the delete: %v", suffix, err)
 		}
@@ -381,5 +381,145 @@ func TestSessionKeepsItsStartingDirectoryAcrossLaterCwdChanges(t *testing.T) {
 	}
 	if conv.ProjectPath != "/home/user/proj" {
 		t.Fatalf("Load ProjectPath = %q, want /home/user/proj", conv.ProjectPath)
+	}
+}
+
+func TestOffChainCustomTitleAndNativeTitle(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("QWEN_HOME", root)
+	p := qwen.New()
+	var _ provider.NativeTitler = p
+
+	chats := filepath.Join(root, "projects", "-p", "chats")
+	untitledPath := filepath.Join(chats, "untitled.jsonl")
+	writeFile(t, untitledPath, strings.Join([]string{
+		`{"uuid":"u1","parentUuid":null,"sessionId":"untitled","timestamp":"2026-09-04T10:00:00Z","type":"user","cwd":"/p","message":{"role":"user","parts":[{"text":"first prompt fallback"}]}}`,
+		`{"uuid":"a1","parentUuid":"u1","sessionId":"untitled","timestamp":"2026-09-04T10:00:01Z","type":"assistant","cwd":"/p","message":{"role":"model","parts":[{"text":"hello"}]}}`,
+	}, "\n")+"\n")
+
+	if got, err := p.NativeTitle(context.Background(), provider.SessionRef{ID: "untitled", StoragePath: untitledPath}); err != nil || got != "" {
+		t.Fatalf("untitled NativeTitle = %q, %v; want empty", got, err)
+	}
+
+	// Simulate Qwen Code 0.29.6: reanchorTitle/external RenameSession detaches
+	// custom_title from the parentUuid chain once ui_telemetry appends after it,
+	// while a rewound dead branch remains excluded from messages.
+	offChainPath := filepath.Join(chats, "offchain.jsonl")
+	writeFile(t, offChainPath, strings.Join([]string{
+		`{"uuid":"u1","parentUuid":null,"sessionId":"offchain","timestamp":"2026-09-04T10:00:00Z","type":"user","cwd":"/p","message":{"role":"user","parts":[{"text":"first prompt"}]}}`,
+		`{"uuid":"a-dead","parentUuid":"u1","sessionId":"offchain","timestamp":"2026-09-04T10:00:01Z","type":"assistant","cwd":"/p","message":{"role":"model","parts":[{"text":"dead branch"}]}}`,
+		`{"uuid":"a1","parentUuid":"u1","sessionId":"offchain","timestamp":"2026-09-04T10:00:02Z","type":"assistant","cwd":"/p","message":{"role":"model","parts":[{"text":"live answer"}]}}`,
+		`{"uuid":"t1","parentUuid":"a1","sessionId":"offchain","timestamp":"2026-09-04T10:00:03Z","type":"system","subtype":"custom_title","systemPayload":{"customTitle":"Auto Title","titleSource":"auto"}}`,
+		`{"uuid":"t2","parentUuid":"a1","sessionId":"offchain","timestamp":"2026-09-04T10:00:04Z","type":"system","subtype":"custom_title","systemPayload":{"customTitle":"  Manual Off-Chain Title  ","titleSource":"manual"}}`,
+		`{"uuid":"t3","parentUuid":"a1","sessionId":"offchain","timestamp":"2026-09-04T10:00:05Z","type":"system","subtype":"custom_title","systemPayload":{"customTitle":"   ","titleSource":"auto"}}`,
+		`{"uuid":"tel1","parentUuid":"a1","sessionId":"offchain","timestamp":"2026-09-04T10:00:06Z","type":"system","subtype":"ui_telemetry","systemPayload":{"event":"turn_end"}}`,
+	}, "\n")+"\n")
+
+	sums, err := p.Discover(context.Background(), provider.DiscoverOpts{})
+	if err != nil || len(sums) != 2 {
+		t.Fatalf("Discover = %+v, %v", sums, err)
+	}
+	var offChainSum model.Summary
+	for _, s := range sums {
+		if s.ID == "offchain" {
+			offChainSum = s
+		}
+	}
+	if offChainSum.Title != "Manual Off-Chain Title" {
+		t.Fatalf("Discover Title = %q, want %q", offChainSum.Title, "Manual Off-Chain Title")
+	}
+
+	conv, err := p.Load(context.Background(), provider.SessionRef{ID: "offchain", StoragePath: offChainPath})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if conv.Title != "Manual Off-Chain Title" {
+		t.Fatalf("Load Title = %q, want %q", conv.Title, "Manual Off-Chain Title")
+	}
+	if len(conv.Messages) != 2 || conv.Messages[1].Content != "live answer" {
+		t.Fatalf("Load Messages = %+v, dead branch was not excluded", conv.Messages)
+	}
+
+	native, err := p.NativeTitle(context.Background(), provider.SessionRef{ID: "offchain"})
+	if err != nil || native != "Manual Off-Chain Title" {
+		t.Fatalf("NativeTitle = %q, %v; want %q", native, err, "Manual Off-Chain Title")
+	}
+
+	title, source, err := qwen.TitleInfo(context.Background(), offChainPath)
+	if err != nil || title != "Manual Off-Chain Title" || source != "manual" {
+		t.Fatalf("TitleInfo = (%q, %q, %v), want (%q, %q, nil)", title, source, err, "Manual Off-Chain Title", "manual")
+	}
+}
+
+func TestWriteRenameAndCleanupSyncTitleSidecar(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("QWEN_HOME", root)
+	p := qwen.New()
+
+	source := &model.Conversation{
+		ID: "src", Provider: "codex", ProjectPath: "/workspace/demo", Title: "  Written Title  ",
+		Messages: []model.Message{
+			{Role: model.RoleUser, Content: "hello"},
+			{Role: model.RoleAssistant, Content: "hi"},
+		},
+	}
+	written, err := p.Write(context.Background(), source, provider.WriteOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sidecar := strings.TrimSuffix(written.StoragePath, ".jsonl") + ".title.json"
+	assertTitleSidecar(t, sidecar, "Written Title", "manual")
+
+	ref := provider.SessionRef{ID: written.SessionID, StoragePath: written.StoragePath, ProjectPath: written.ProjectPath}
+	if err := p.RenameSession(context.Background(), ref, "  Renamed Title  "); err != nil {
+		t.Fatal(err)
+	}
+	assertTitleSidecar(t, sidecar, "Renamed Title", "manual")
+
+	if err := p.CleanupWrite(context.Background(), *written); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(sidecar); !os.IsNotExist(err) {
+		t.Fatalf(".title.json survived CleanupWrite: %v", err)
+	}
+
+	// Writing an untitled session must not create .title.json, and CleanupWrite
+	// must tolerate its absence.
+	untitled, err := p.Write(context.Background(), &model.Conversation{
+		ID: "src2", Provider: "codex", ProjectPath: "/workspace/demo",
+		Messages: []model.Message{{Role: model.RoleUser, Content: "hello"}},
+	}, provider.WriteOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	untitledSidecar := strings.TrimSuffix(untitled.StoragePath, ".jsonl") + ".title.json"
+	if _, err := os.Stat(untitledSidecar); !os.IsNotExist(err) {
+		t.Fatalf("untitled Write created .title.json: %v", err)
+	}
+	if err := p.CleanupWrite(context.Background(), *untitled); err != nil {
+		t.Fatalf("CleanupWrite without .title.json failed: %v", err)
+	}
+}
+
+func assertTitleSidecar(t *testing.T, path, wantTitle, wantSource string) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	var got struct {
+		Version     int    `json:"version"`
+		DisplayName string `json:"displayName"`
+		Source      string `json:"source"`
+		UpdatedAt   string `json:"updatedAt"`
+	}
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatalf("unmarshal %s: %v", path, err)
+	}
+	if got.Version != 1 || got.DisplayName != wantTitle || got.Source != wantSource {
+		t.Fatalf("sidecar = %+v, want version=1 displayName=%q source=%q", got, wantTitle, wantSource)
+	}
+	if _, err := time.Parse("2006-01-02T15:04:05.000Z", got.UpdatedAt); err != nil {
+		t.Fatalf("updatedAt %q does not match UTC RFC3339Millis: %v", got.UpdatedAt, err)
 	}
 }

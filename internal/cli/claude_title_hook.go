@@ -67,43 +67,54 @@ func (a *App) claudeTitleHookCmd() *cobra.Command {
 	return cmd
 }
 
-func queueClaudeTitle(stdin io.Reader, dryRun bool) error {
+func openTitleHookLog() (*os.File, *log.Logger, error) {
 	path := os.Getenv("ANOTHER_TITLE_HOOK_LOG")
 	if path == "" {
 		path = filepath.Join(config.CacheDir(), "another-title-hook.log")
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			return fmt.Errorf("create title hook log directory: %w", err)
+			return nil, nil, fmt.Errorf("create title hook log directory: %w", err)
 		}
 	}
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
-		return fmt.Errorf("open title hook log: %w", err)
+		return nil, nil, fmt.Errorf("open title hook log: %w", err)
+	}
+	return file, log.New(file, "", log.LstdFlags|log.LUTC), nil
+}
+
+func launchTitleHookWorker(file *os.File, logger *log.Logger, providerCmd, sessionID, transcriptPath string, dryRun bool) error {
+	exe, err := os.Executable()
+	if err != nil {
+		logger.Printf("skip %s: %v", sessionID, err)
+		return err
+	}
+	args := []string{"title-policy", providerCmd, "--worker"}
+	if dryRun {
+		args = append(args, "--dry-run")
+	}
+	args = append(args, "--", sessionID, transcriptPath)
+	child := exec.Command(exe, args...)
+	child.Stdout, child.Stderr = file, file
+	logger.Printf("queue %s", sessionID)
+	if err := startDetached(child); err != nil {
+		logger.Printf("could not launch %s: %v", sessionID, err)
+		return err
+	}
+	return nil
+}
+
+func queueClaudeTitle(stdin io.Reader, dryRun bool) error {
+	file, logger, err := openTitleHookLog()
+	if err != nil {
+		return err
 	}
 	defer func() { _ = file.Close() }()
-	logger := log.New(file, "", log.LstdFlags|log.LUTC)
 	payload, err := readClaudeSessionEnd(stdin)
 	if err != nil {
 		logger.Printf("skip: %v", err)
 		return nil
 	}
-	exe, err := os.Executable()
-	if err != nil {
-		logger.Printf("skip %s: %v", payload.SessionID, err)
-		return err
-	}
-	args := []string{"title-policy", "claude-code", "--worker"}
-	if dryRun {
-		args = append(args, "--dry-run")
-	}
-	args = append(args, "--", payload.SessionID, payload.TranscriptPath)
-	child := exec.Command(exe, args...)
-	child.Stdout, child.Stderr = file, file
-	logger.Printf("queue %s", payload.SessionID)
-	if err := startDetached(child); err != nil {
-		logger.Printf("could not launch %s: %v", payload.SessionID, err)
-		return err
-	}
-	return nil
+	return launchTitleHookWorker(file, logger, "claude-code", payload.SessionID, payload.TranscriptPath, dryRun)
 }
 
 func claudeTitleRenameArgs(id, transcript string, dryRun bool) []string {
