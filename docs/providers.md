@@ -48,6 +48,20 @@ The offer lasts only as long as the list. `another` keeps no trash directory of 
 
 **A running session is refused.** Qwen Code marks a live session with a runtime sidecar beside the transcript and refuses to archive one; `another` reads the same sidecar and refuses both archive and delete, because moving the file out from under a process that is appending to it loses the turn in flight. A sidecar written on another machine counts as live, since a pid here says nothing about a process there.
 
+**Off-chain titles and `.title.json` sidecars.** Manual and automatic titles recorded in off-chain `custom_title` JSONL entries and `.title.json` sidecars are read back without getting shadowed by older on-chain messages, and native renames update both cleanly. `another integrations install qwen` installs the detached `another title-policy qwen` Stop hook so background naming does not stall interactive turns.
+
+## Crush
+
+**Per-project SQLite databases.** Crush registers project directories and data dirs in global `projects.json` and stores each workspace's sessions inside `<project>/.crush/crush.db` (SQLite WAL). `another` indexes and writes through that schema, resumes with `crush --session <id>` (adding `-D <dataDir>` when the DB lives outside `<project>/.crush`), renames via `crush session rename` with SQLite fallback, and deletes via `crush session delete` with SQLite fallback (irreversible).
+
+**Automatic titles.** Enable **Crush title hook** in `another setup` or run `another integrations install crush` to merge a detached `another-title-policy` command hook into Crush's shared `crush.json` `hooks.TurnEnd` array while preserving existing comments and keys.
+
+## OMP
+
+**Sessions, 256-byte slot, and `history.db`.** oh-my-pi (`omp`) stores transcripts as JSONL files whose Line 1 starts with a fixed 256-byte padded title slot, alongside `title_change` records and `session_titles` in `history.db`. Native renames synchronize all three surfaces and resume via `omp --resume <id>`. Delete removes the session JSONL and its `session_titles` rows permanently.
+
+**Automatic titles.** Enable **OMP title extension** in `another setup` or run `another integrations install omp` to install the `another-title-policy` extension under OMP's agent extensions directory (`integrations/omp-title-policy/`). On `agent_end`, it requests a policy suggestion (`--suggest`), applies it via `pi.setSessionName`, and marks it (`--mark`) so user-edited titles are preserved.
+
 ## CodeM
 
 **A session belongs to a directory, and the directory is a hash.** CodeM files a transcript under the first 16 hex characters of the sha256 of the directory the session started in, and `codem --resume <id>` only looks inside the hash of the directory it is run from. The resume line `another` prints therefore begins with `cd`: run somewhere else, that command fails outright rather than opening the wrong session. It is also why the directory a session belongs to is read out of the transcript's own header rather than off its path — the hash does not go backwards.
@@ -68,7 +82,7 @@ If a recorded working directory has moved or become a symlink whose physical pat
 
 **Cloud-backed, opt-in, currently macOS.** Discovery, transcript reads, and renames require network access and an authenticated Doubao desktop profile. Another reads the active profile from Chromium's `Local State`; `DOUBAO_PROFILE` selects an explicit profile without falling back to another account. Cookies are decrypted in memory through macOS Keychain and are never saved by another. Sign the CLI and desktop into the same account. CLI-only authentication and native Windows/Linux authentication are not supported yet.
 
-**Native operations.** Titles are written through Doubao's native thread update endpoint and read back before success is reported. Resume uses `doubao --resume <id>` when its CLI is installed. Export and migration out are supported; import, archive, deletion, and relocation are not. A CLI conversation without verified local workspace evidence has no invented project path; use `--all` to find it.
+**Native operations.** Titles are written through Doubao's native thread update endpoint and read back before success is reported. Native cloud archive/unarchive and permanent cloud deletion are supported (no undo). Resume uses `doubao --resume <id>` when its CLI is installed, and CLI sessions read verified working directories from `doubao --list --all --json`. Export and migration out are supported; import and relocation are not. A CLI conversation without verified local workspace evidence has no invented project path; use `--all` to find it.
 
 **Automatic titles.** Configure a title model through `another setup`, then opt in:
 

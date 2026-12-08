@@ -144,14 +144,16 @@ release:
 
     ## Compatibility
 
-    - After upgrading, run `another integrations install claude-code-title-policy`
-      to replace the legacy Claude Code title script with the managed SessionEnd
-      hook. The installer preserves other Claude Code settings and hooks.
-    - If you use the OpenCode title plugin, run `another integrations install opencode`
-      after upgrading to pick up title recovery for sessions whose agent was retired.
-    - Full-width TUI shortcuts work on every platform. On macOS, the TUI switches
-      to an ASCII input source for shortcuts by default. Set `ui.input_source` to
-      `off` to keep manual control.
+    - **Crush (`crush`) and OMP (`omp`)** join the setup list as local session
+      providers (browse, migrate, export, rename, resume, and delete), alongside
+      native automatic-title adapters (`another integrations install crush` and
+      `another integrations install omp`).
+    - If you use the Qwen Code title hook, run `another integrations install qwen`
+      after upgrading to switch to the detached `another title-policy qwen` Stop
+      hook so interactive turns never wait on background naming, and to sync
+      `.title.json` sidecars cleanly.
+    - Doubao (`doubao`) adds native cloud archive/unarchive, permanent native
+      cloud delete, and CLI `cwd` discovery via `doubao --list --all --json`.
     - Building another from source requires Go 1.25 or newer.
 
     Coverage gaps are documented per platform: see

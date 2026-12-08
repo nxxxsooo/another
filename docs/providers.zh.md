@@ -48,6 +48,20 @@ Antigravity 的归档就是这样一格：它的存储里根本没有归档这�
 
 **正在运行的会话会被拒绝**。Qwen Code 用转录旁边的 runtime sidecar 标记活着的会话，并且拒绝归档这样的会话；Another 读同一份 sidecar，归档和删除都拒绝——进程正在往这个文件追加内容，把文件从它下面挪走会丢掉正在进行的这一轮。sidecar 如果是另一台机器写的，一律按「活着」处理：本机的 pid 说明不了那边的进程。
 
+**Off-chain 标题与 `.title.json` sidecar**。即使 `custom_title` 写在不同于最新消息链的 off-chain 分支或 `.title.json` sidecar 里，Another 也会正确回读，原生改名时会同步更新对应标题状态。运行 `another integrations install qwen` 会写入后台分离执行的 `another title-policy qwen` Stop 钩子，避免后台命名阻塞交互回合。
+
+## Crush
+
+**按项目存放的 SQLite 数据库**。Crush 在全局 `projects.json` 登记项目与数据目录，每个工作区会话保存在 `<project>/.crush/crush.db`（SQLite WAL）。Another 直接读写该 schema，使用 `crush --session <id>` 恢复（数据目录不在 `<project>/.crush` 时附加 `-D <dataDir>`），通过 `crush session rename`／`delete` 并在 CLI 不可用时回退 SQLite 执行重命名与永久删除（不支持归档、换目录和删除撤销）。
+
+**自动标题**。在 `another setup` 打开 **Crush 标题钩子** 或运行 `another integrations install crush`，会把后台 `another-title-policy` 钩子并入共享 `crush.json` 的 `hooks.TurnEnd`（保留原有注释与配置）。
+
+## OMP
+
+**会话文件、256 字节头部槽位与 `history.db`**。oh-my-pi（`omp`）的会话 JSONL 第一行保留了定长 256 字节标题槽位，同时记录 `title_change` 事件并在 `history.db` 的 `session_titles` 表保留标题索引。原生重命名会三处同步写入，使用 `omp --resume <id>` 恢复；删除会永久移除会话文件与 `session_titles` 记录。
+
+**自动标题**。在 `another setup` 打开 **OMP 标题扩展** 或运行 `another integrations install omp`，会在 OMP 扩展目录安装 `another-title-policy`（`integrations/omp-title-policy/`）。扩展在 `agent_end` 调用 `--suggest`，通过 `pi.setSessionName` 写入标题并用 `--mark` 登记受管理状态，手工改过的标题会被保留。
+
 ## CodeM
 
 **会话属于哪个目录，目录名是一段哈希**。CodeM 把转录放在「会话启动目录的 sha256 前 16 位十六进制」命名的目录下，`codem --resume <id>` 也只在当前工作目录的哈希里找。所以 Another 给出的恢复命令一定以 `cd` 开头：换个目录执行只会直接报错，不会打开别的会话，更不会新建一个。这也是为什么会话归属的目录要从转录自己的 header 里读，而不是从路径反推——哈希不可逆。
@@ -68,7 +82,7 @@ Antigravity 的归档就是这样一格：它的存储里根本没有归档这�
 
 **显式启用的云端适配器，目前限 macOS。** 发现、读取转录、改名需要联网及已登录的豆包桌面客户端。Another 从 Chromium `Local State` 读取当前配置目录；也可以用 `DOUBAO_PROFILE` 明确指定，不会认证失败后换到其他账号。Cookie 通过 macOS 钥匙串在内存中解密，不由 another 保存。CLI 和客户端应登录同一账号；尚不支持仅靠 CLI 登录，以及 Windows/Linux 原生认证。
 
-**原生操作。** 改名调用豆包原生 thread update 接口，回读一致后才报告成功。安装 CLI 后可用 `doubao --resume <id>` 恢复。支持导出和迁出；不支持导入、归档、删除、重定位。CLI 会话缺少可信工作区证据时不会猜项目路径，可用 `--all` 查看。
+**原生操作。** 改名调用豆包原生 thread update 接口，回读一致后才报告成功。支持原生云端归档／取消归档和永久删除（删除不可撤销）。安装 CLI 后可用 `doubao --resume <id>` 恢复，CLI 会话通过 `doubao --list --all --json` 读取工作目录。支持导出和迁出；不支持导入、重定位。CLI 会话缺少可信工作区证据时不会猜项目路径，可用 `--all` 查看。
 
 **自动标题。** 先通过 `another setup` 配置标题模型，再启用：
 
