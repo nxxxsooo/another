@@ -82,6 +82,15 @@ var adapters = []Adapter{
 		Remove:    RemoveClaudeTitle,
 		Consent:   func(i *config.Integrations) *bool { return &i.ClaudeCodeTitlePolicy },
 	},
+	{
+		ID:        Crush,
+		Provider:  "crush",
+		ConfigDir: func(context.Context) string { return CrushConfigDir() },
+		Status:    CrushTitleStatus,
+		Install:   InstallCrushTitle,
+		Remove:    RemoveCrushTitle,
+		Consent:   func(i *config.Integrations) *bool { return &i.CrushTitlePolicy },
+	},
 }
 
 // Adapters lists every adapter another ships: the title adapters, then the

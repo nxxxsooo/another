@@ -524,6 +524,8 @@ func pluginLabel(id string) string {
 		return txt.setupPluginLabelQwen
 	case integrations.ClaudeCode:
 		return txt.setupPluginLabelClaude
+	case integrations.Crush:
+		return txt.setupPluginLabelCrush
 	case integrations.ClaudeCodeRecall:
 		return txt.setupRecallLabelClaude
 	case integrations.OpenCodeRecall:
@@ -1098,7 +1100,13 @@ func (m setupModel) titlePageBody(panel lipgloss.Style, width int) string {
 		}
 		// Keep every adapter and its controls visible on a short terminal.
 		// `another integrations status` still prints the paths.
-		return heading + mutedStyle.Render(txt.setupTitleNone) + "\n" +
+		compactBody := heading + mutedStyle.Render(txt.setupTitleNone) + "\n" +
+			m.pluginRows(width, true) + mutedStyle.Render(txt.setupTitleNoneHelp)
+		if lipgloss.Height(panel.Render(compactBody)) <= m.height {
+			return compactBody
+		}
+		oneLineHeading := ansi.Truncate(accentStyle.Render("another setup")+" · "+titleStyle.Render(txt.setupTitleTitle), width, "…") + "\n"
+		return oneLineHeading + mutedStyle.Render(txt.setupTitleNone) + "\n" +
 			m.pluginRows(width, true) + mutedStyle.Render(txt.setupTitleNoneHelp)
 	}
 
@@ -1114,6 +1122,10 @@ func (m setupModel) titlePageBody(panel lipgloss.Style, width int) string {
 			head = heading
 			foot = strings.TrimPrefix(foot, "\n")
 			budget = m.height - lipgloss.Height(panel.Render(head+foot))
+			if budget < 1 {
+				head = ansi.Truncate(accentStyle.Render("another setup")+" · "+titleStyle.Render(txt.setupTitleTitle), width, "…") + "\n"
+				budget = m.height - lipgloss.Height(panel.Render(head+foot))
+			}
 		}
 	}
 	showMore := len(m.titleOpts) > budget && budget >= 2
