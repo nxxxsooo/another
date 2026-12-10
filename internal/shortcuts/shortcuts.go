@@ -217,14 +217,6 @@ func Install(ctx context.Context, shell string, dev bool, out io.Writer) error {
 		names, target = []string{"a-dev", "adev"}, "another-dev"
 	}
 	for _, name := range names {
-		state, err := runShell(ctx, p, p.probe(name))
-		if err != nil {
-			return err
-		}
-		if state != "free" {
-			fmt.Fprintf(out, "Skipped %s: name already in use (or unavailable).\n", name)
-			continue
-		}
 		definition := p.definition(name, target)
 		content, err := os.ReadFile(profile)
 		if err != nil && !os.IsNotExist(err) {
@@ -234,7 +226,16 @@ func Install(ctx context.Context, shell string, dev bool, out io.Writer) error {
 		if order != nil && len(content)%2 != 0 {
 			return fmt.Errorf("invalid UTF-16 profile %s; skipped", profile)
 		}
+		// Our own definition makes the probe report the name as taken.
 		if strings.Contains(text, definition) {
+			continue
+		}
+		state, err := runShell(ctx, p, p.probe(name))
+		if err != nil {
+			return err
+		}
+		if state != "free" {
+			fmt.Fprintf(out, "Skipped %s: name already in use (or unavailable).\n", name)
 			continue
 		}
 		if err := os.MkdirAll(filepath.Dir(profile), 0o700); err != nil {
