@@ -56,8 +56,9 @@ The single optional multiline prompt has a strong heading
 `From <source> · <provider> · <directory tail>`, both truncated by terminal cells.
 It uses the native large, non-centered dialog with 1-row top/bottom and 2-cell
 left/right padding. The inset field has a real numeric five-row minimum, grows
-with document content to twelve rows (bounded by terminal height), and uses
-raised/high and focused raised/max theme tokens distinct from the dialog panel.
+with document content to twelve rows (bounded by terminal height), and sits on
+a single raised/high surface (also when focused) with a 1-row by 2-cell inset,
+distinct from the dialog panel.
 The placeholder is short and optional; the separated hint row has clickable
 primary-colour `enter send` and muted `esc cancel`, plus a newline hint.
 Enter sends, Shift+Enter

@@ -26,7 +26,7 @@ export function commentPrompt(context: Context): CommentPrompt {
         const [lines, setLines] = createSignal(1)
         const layout = createMemo(() => commentLayout(dimensions().width, dimensions().height, lines()))
         const header = createMemo(() => commentHeader(options.sourceTitle, options.destinationTitle, options.provider, options.directory, layout().width))
-        const resizeField = () => setLines(commentLineCount(input?.plainText ?? "", layout().width - 2))
+        const resizeField = () => setLines(commentLineCount(input?.plainText ?? "", layout().width - 4))
         const theme = context.theme
         onMount(() => input.focus())
         context.keymap.layer(() => ({ mode: "global", target: () => input, priority: 1, commands: [
@@ -39,14 +39,14 @@ export function commentPrompt(context: Context): CommentPrompt {
             <text fg={theme.text.base} attributes={TextAttributes.BOLD} wrapMode="none">{header().title}</text>
             <text fg={theme.text.muted} wrapMode="none">{header().source}</text>
           </box>
-          {/* Native dialogs use the panel/raised.base surface; the field uses
-              element/high, with max on focus, in both dark and light themes. */}
-          <box backgroundColor={theme.background.raised.high} padding={1}>
+          {/* One raised/high surface for frame and field; 2 cells by 1 row
+              reads as an even inset in a terminal grid. */}
+          <box backgroundColor={theme.background.raised.high} paddingTop={1} paddingBottom={1} paddingLeft={2} paddingRight={2}>
             <textarea ref={node => { input = node }} placeholder={options.placeholder}
               height={layout().fieldRows} minHeight={layout().fieldRows} maxHeight={layout().maxRows} flexShrink={0} wrapMode="word"
               onContentChange={resizeField} onCursorChange={resizeField}
               textColor={theme.text.base} backgroundColor={theme.background.raised.high}
-              focusedBackgroundColor={theme.background.raised.max} placeholderColor={theme.text.muted}
+              focusedBackgroundColor={theme.background.raised.high} placeholderColor={theme.text.muted}
               cursorColor={theme.text.base}
               keyBindings={[{ name: "return", action: "submit" }, { name: "return", shift: true, action: "newline" }]}
               onSubmit={() => finish(input.plainText, true)} />
