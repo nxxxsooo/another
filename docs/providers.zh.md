@@ -80,7 +80,9 @@ Antigravity 的归档就是这样一格：它的存储里根本没有归档这�
 
 **同一账号、同一会话。** 豆包客户端 Work 对话和 CLI 对话共用原生会话 ID，在 **Doubao** 下只显示一次。适配器将所选客户端账号的 Work 会话与本地会话目录、`doubao --list` 交叉核对；仅凭本地目录不能证明会话仍然活跃。普通聊天和企业机器人条目不纳入。
 
-**显式启用的云端适配器，目前限 macOS。** 发现、读取转录、改名需要联网及已登录的豆包桌面客户端。Another 从 Chromium `Local State` 读取当前配置目录；也可以用 `DOUBAO_PROFILE` 明确指定，不会认证失败后换到其他账号。Cookie 通过 macOS 钥匙串在内存中解密，不由 another 保存。CLI 和客户端应登录同一账号；尚不支持仅靠 CLI 登录，以及 Windows/Linux 原生认证。
+**显式启用的云端适配器，目前限 macOS。** 发现、读取转录、改名需要联网及已登录的豆包桌面客户端。Another 从 Chromium `Local State` 读取当前配置目录；也可以用 `DOUBAO_PROFILE` 明确指定，不会认证失败后换到其他账号。Cookie 通过 macOS 钥匙串在内存中解密，不由 another 保存。CLI 和客户端应登录同一账号。
+
+**只装了 CLI 的机器**。没有桌面配置目录且未设 `DOUBAO_PROFILE` 时，another 改走已登录的 `doubao` CLI：用 `doubao --list --all --json` 发现会话，`doubao --export` 读取转录，`doubao rename`、`doubao delete --yes` 改名和删除，不读取任何凭据。CLI 没有归档命令，这种模式下不提供归档。只要存在桌面配置目录（哪怕已失效），就仍按上面的桌面契约处理，不会换账号。
 
 **原生操作。** 改名调用豆包原生 thread update 接口，回读一致后才报告成功。支持原生云端归档／取消归档和永久删除（删除不可撤销）。安装 CLI 后可用 `doubao --resume <id>` 恢复，CLI 会话通过 `doubao --list --all --json` 读取工作目录。支持导出和迁出；不支持导入、重定位。CLI 会话缺少可信工作区证据时不会猜项目路径，可用 `--all` 查看。
 

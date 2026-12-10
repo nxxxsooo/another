@@ -33,6 +33,9 @@ type Provider struct {
 	auth                              func(context.Context, string) (http.Header, error)
 	cliInstalled                      func() bool
 	listCLI                           func(context.Context) (map[string]cliSession, error)
+	exportCLI                         func(context.Context, string) ([]exportTurn, error)
+	renameCLI                         func(context.Context, string, string) error
+	deleteCLI                         func(context.Context, string) error
 }
 
 func New() *Provider {
@@ -42,7 +45,7 @@ func New() *Provider {
 		profile:     config.ExpandPath(strings.TrimSpace(os.Getenv("DOUBAO_PROFILE"))),
 		profileRoot: filepath.Join(config.HomeDir(), "Library", "Application Support", "Doubao"),
 		chats:       filepath.Join(config.HomeDir(), "Doubao", "chats"), base: apiBase, auth: desktopAuth,
-		cliInstalled: cliAvailable, listCLI: cliList,
+		cliInstalled: cliAvailable, listCLI: cliList, exportCLI: cliExport, renameCLI: cliRename, deleteCLI: cliDelete,
 		http: &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 	}
 }
@@ -227,6 +230,9 @@ func (p *Provider) Discover(ctx context.Context, opts provider.DiscoverOpts) ([]
 	if !p.Installed() {
 		return nil, nil
 	}
+	if p.cliOnly() {
+		return p.cliDiscover(ctx, opts)
+	}
 	c, profile, err := p.client(ctx)
 	if err != nil {
 		return nil, err
@@ -287,6 +293,10 @@ func (p *Provider) find(ctx context.Context, c *apiClient, profile string, ref p
 }
 
 func (p *Provider) NativeTitle(ctx context.Context, ref provider.SessionRef) (string, error) {
+	if p.cliOnly() {
+		s, err := p.cliFind(ctx, ref.ID)
+		return s.Title, err
+	}
 	c, profile, err := p.client(ctx)
 	if err != nil {
 		return "", err
@@ -304,6 +314,9 @@ func (p *Provider) LoadPreview(ctx context.Context, ref provider.SessionRef, lim
 	return p.load(ctx, ref, limit)
 }
 func (p *Provider) load(ctx context.Context, ref provider.SessionRef, limit int) (*model.Conversation, error) {
+	if p.cliOnly() {
+		return p.cliLoad(ctx, ref, limit)
+	}
 	c, profile, err := p.client(ctx)
 	if err != nil {
 		return nil, err
@@ -335,6 +348,9 @@ func (p *Provider) load(ctx context.Context, ref provider.SessionRef, limit int)
 func (p *Provider) RenameSession(ctx context.Context, ref provider.SessionRef, title string) error {
 	if strings.TrimSpace(title) == "" {
 		return fmt.Errorf("doubao title must not be empty")
+	}
+	if p.cliOnly() {
+		return p.cliRename(ctx, ref, title)
 	}
 	c, profile, err := p.client(ctx)
 	if err != nil {
@@ -387,6 +403,9 @@ func hasWorkConversation(ctx context.Context, c *apiClient, id string) (bool, er
 func (p *Provider) ArchiveSession(ctx context.Context, ref provider.SessionRef, archived bool) error {
 	if !validID(ref.ID) {
 		return provider.ErrNotFound
+	}
+	if p.cliOnly() {
+		return fmt.Errorf("doubao archive needs the desktop app; the CLI has no native archive")
 	}
 	c, profile, err := p.client(ctx)
 	if err != nil {
@@ -442,6 +461,9 @@ func (p *Provider) ArchiveSession(ctx context.Context, ref provider.SessionRef, 
 func (p *Provider) DeleteSession(ctx context.Context, ref provider.SessionRef) error {
 	if !validID(ref.ID) {
 		return provider.ErrNotFound
+	}
+	if p.cliOnly() {
+		return p.cliDelete(ctx, ref)
 	}
 	c, profile, err := p.client(ctx)
 	if err != nil {

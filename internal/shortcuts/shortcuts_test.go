@@ -56,6 +56,9 @@ func TestInstallAliasesIsIdempotentAndForwardsArguments(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			if strings.Contains(out.String(), "Skipped") {
+				t.Fatalf("own shortcut reported as a conflict: %s", out.String())
+			}
 			content, _ := os.ReadFile(profile)
 			for _, name := range []string{"a", "a-dev", "adev"} {
 				if strings.Count(string(content), "# another shortcut: "+name+"\n") != 1 {

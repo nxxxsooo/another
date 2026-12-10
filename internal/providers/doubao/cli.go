@@ -8,12 +8,14 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 	"unicode"
 )
 
 type cliSession struct {
-	Title string
-	CWD   string
+	Title     string
+	CWD       string
+	UpdatedAt time.Time
 }
 
 func cliAvailable() bool { _, err := exec.LookPath("doubao"); return err == nil }
@@ -64,6 +66,7 @@ func parseCLIListJSON(output string) (map[string]cliSession, error) {
 					SessionID string `json:"session_id"`
 					Title     string `json:"title"`
 					CWD       string `json:"cwd"`
+					UpdatedAt string `json:"updated_at"`
 				} `json:"sessions"`
 			} `json:"result"`
 		}
@@ -87,6 +90,9 @@ func parseCLIListJSON(output string) (map[string]cliSession, error) {
 				cwd = filepath.Clean(cwd)
 			}
 			entry := cliSession{Title: strings.TrimSpace(item.Title), CWD: cwd}
+			if updated, err := time.Parse(time.RFC3339, strings.TrimSpace(item.UpdatedAt)); err == nil {
+				entry.UpdatedAt = updated.UTC()
+			}
 			if previous, ok := result[id]; ok && previous != entry {
 				return nil, fmt.Errorf("doubao --list returned conflicting duplicate identities")
 			}
