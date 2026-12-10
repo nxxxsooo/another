@@ -144,15 +144,11 @@ release:
 
     ## Compatibility
 
-    - **Doubao (`doubao`)** now works on machines with only the Doubao CLI
-      signed in. Without a desktop profile or `DOUBAO_PROFILE`, another lists,
-      reads, renames, and deletes sessions through the CLI itself and reads no
-      credentials. Archive needs the desktop app. Over SSH on macOS, unlock the
-      login keychain first (`security unlock-keychain`) so the CLI can sign in.
-    - Machines with a Doubao desktop profile behave as before.
-    - `another-dev` no longer reports its own `a-dev`/`adev` shortcuts as
-      conflicts on first launch.
-    - Building another from source requires Go 1.25 or newer.
+    - **OpenCode `/ref`**: the comment field is one even surface again; the
+      focused text area no longer turns a second shade inside its inset. Run
+      `another integrations install --kind recall` after upgrading to refresh
+      the installed OpenCode plugin.
+    - No other behavior changes since 0.33.0.
 
     Coverage gaps are documented per platform: see
     [Linux verification](https://github.com/nxxxsooo/another/blob/main/docs/linux-support.md)
