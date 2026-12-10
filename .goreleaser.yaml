@@ -144,16 +144,14 @@ release:
 
     ## Compatibility
 
-    - **Crush (`crush`) and OMP (`omp`)** join the setup list as local session
-      providers (browse, migrate, export, rename, resume, and delete), alongside
-      native automatic-title adapters (`another integrations install crush` and
-      `another integrations install omp`).
-    - If you use the Qwen Code title hook, run `another integrations install qwen`
-      after upgrading to switch to the detached `another title-policy qwen` Stop
-      hook so interactive turns never wait on background naming, and to sync
-      `.title.json` sidecars cleanly.
-    - Doubao (`doubao`) adds native cloud archive/unarchive, permanent native
-      cloud delete, and CLI `cwd` discovery via `doubao --list --all --json`.
+    - **Doubao (`doubao`)** now works on machines with only the Doubao CLI
+      signed in. Without a desktop profile or `DOUBAO_PROFILE`, another lists,
+      reads, renames, and deletes sessions through the CLI itself and reads no
+      credentials. Archive needs the desktop app. Over SSH on macOS, unlock the
+      login keychain first (`security unlock-keychain`) so the CLI can sign in.
+    - Machines with a Doubao desktop profile behave as before.
+    - `another-dev` no longer reports its own `a-dev`/`adev` shortcuts as
+      conflicts on first launch.
     - Building another from source requires Go 1.25 or newer.
 
     Coverage gaps are documented per platform: see

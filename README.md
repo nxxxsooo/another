@@ -37,7 +37,7 @@
 - **项目聚合**：默认只看当前 Git 项目，并把主工作区与所有已登记 worktree 的会话放在一起；按 `f` 可切换到全部项目，按 `g` 可按日期或 worktree 分组。
 - **迁移后校验**：重新读取每次写入，比较内容摘要；不一致时回滚，来源会话始终保持原样。
 - **中英双语界面**：默认跟随终端 locale，也可以在 setup 里固定为 English 或中文；与标题语言各自独立。
-- **本地运行**：私有 SQLite 索引（`~/.cache/another/`，Windows 下为 `%LOCALAPPDATA%\another`）会在重新扫描时跳过未变会话。多数 agent 读取本地原生存储；Doubao 为显式启用的云端适配器，需要 macOS 客户端登录和网络。
+- **本地运行**：私有 SQLite 索引（`~/.cache/another/`，Windows 下为 `%LOCALAPPDATA%\another`）会在重新扫描时跳过未变会话。多数 agent 读取本地原生存储；Doubao 为显式启用的云端适配器，需要已登录的 macOS 客户端或 CLI，以及网络。
 - **重复源仲裁**：同一个会话 ID 同时留在新旧项目目录时，优先选择含真实消息的 transcript，不让较新的空状态快照覆盖标题、路径和消息数。
 
 ## 安装
@@ -269,7 +269,7 @@ OpenCode V2 会话要等当前回合结束后才能归档。已归档会话的�
 | OMP | `omp` | `OMP` | `omp --resume <id>` | ✓ | — | — | ✓ |
 | Doubao | `doubao` | `DOU` | `doubao --resume <id>` | ✓ | ✓ | — | ✓ |
 
-Doubao 是显式启用的云端兼容适配器，客户端 Work 和 CLI 共用会话。目前需要 macOS 客户端认证，恢复还需安装 CLI。支持原生云端重命名、归档与永久删除；CLI 会话通过 `doubao --list --all --json` 读取工作目录。若要两个客户端的新对话自动命名，先配置标题模型，再运行 `another title-policy doubao --enable --background`，后台监听原生回合完成日志事件，不做定时轮询。详见 [Doubao 配置与限制](docs/providers.zh.md#doubao)。
+Doubao 是显式启用的云端兼容适配器，客户端 Work 和 CLI 共用会话。有桌面客户端时用 macOS 客户端认证；只装了 CLI 的机器直接走已登录的 CLI（这种模式不支持归档）。恢复需要安装 CLI。支持原生云端重命名、归档与永久删除；CLI 会话通过 `doubao --list --all --json` 读取工作目录。若要两个客户端的新对话自动命名，先配置标题模型，再运行 `another title-policy doubao --enable --background`，后台监听原生回合完成日志事件，不做定时轮询。详见 [Doubao 配置与限制](docs/providers.zh.md#doubao)。
 
 `—` 表示这个 agent 没有经过验证的原生操作契约。重命名、归档、换目录和删除都直接修改对应 agent 的原生状态，不是 Another 私有标记；Another 只展示当前 agent 真正支持的操作，不会维护一份刷新后消失的私有状态。
 
