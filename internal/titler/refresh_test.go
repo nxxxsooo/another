@@ -15,7 +15,7 @@ func shanghaiDay(day int) time.Time {
 }
 
 func TestDecideRefreshesOnlyTitlesAnotherOwns(t *testing.T) {
-	owned := "0901｜修复｜Stripe重试"
+	owned := "0901｜修复｜Stripe 重试"
 	mark := &titler.Mark{Title: owned, UserTurns: 2}
 	cases := []struct {
 		name   string
@@ -32,9 +32,12 @@ func TestDecideRefreshesOnlyTitlesAnotherOwns(t *testing.T) {
 		{"a policy title from before marks is adopted", titler.Freshness{Title: owned, UserTurns: 9, Activity: shanghaiDay(1)}, titler.PlanAdopt, false},
 		{"a policy title from before marks still follows a new day", titler.Freshness{Title: owned, UserTurns: 9, Activity: shanghaiDay(3)}, titler.PlanRefresh, true},
 		// The person's title follows the policy too: only the mark tells it apart.
-		{"a policy-shaped rename by hand is kept", titler.Freshness{Title: "0901｜功能｜我自己起的", Mark: mark, UserTurns: 20, Activity: shanghaiDay(5)}, titler.PlanSkip, false},
+		{"a policy-shaped rename by hand is kept", titler.Freshness{Title: "0901｜设计｜我自己 起的", Mark: mark, UserTurns: 20, Activity: shanghaiDay(5)}, titler.PlanSkip, false},
 		{"a free-form rename by hand is kept", titler.Freshness{Title: "my own name", Mark: mark, UserTurns: 20, Activity: shanghaiDay(5), ReplaceNative: true}, titler.PlanSkip, false},
 		{"an untouched agent title is kept by default", titler.Freshness{Title: "Fix stripe retries", Activity: shanghaiDay(1)}, titler.PlanSkip, false},
+		// An old-looking title that satisfies the new contract is simply a
+		// conforming title: no mark means adopt, not rename, when it is current.
+		{"an unmarked old-looking title on the activity day is adopted", titler.Freshness{Title: "0901｜Fix｜Stripe retries", UserTurns: 4, Activity: shanghaiDay(1)}, titler.PlanAdopt, false},
 		{"an untouched agent title is replaced when the agent names itself", titler.Freshness{Title: "Fix stripe retries", Activity: shanghaiDay(1), ReplaceNative: true}, titler.PlanName, false},
 	}
 	for _, tc := range cases {
@@ -47,21 +50,127 @@ func TestDecideRefreshesOnlyTitlesAnotherOwns(t *testing.T) {
 	}
 }
 
+// A legacy title carries the retired shape and a topic the model must not be
+// invited to repeat. It is renamed from scratch — never refreshed — so the
+// name-from-scratch prompt is the one that runs.
+func TestDecideRenamesLegacyTitles(t *testing.T) {
+	const legacy = "0901｜Fix｜Stripe retries for webhooks"
+	matching := &titler.Mark{Title: legacy, UserTurns: 2}
+	different := &titler.Mark{Title: "0901｜Fix｜Something else", UserTurns: 2}
+	cases := []struct {
+		name   string
+		in     titler.Freshness
+		plan   titler.Plan
+		reason string
+	}{
+		{"no mark is renamed from scratch", titler.Freshness{Title: legacy, Activity: shanghaiDay(1)}, titler.PlanName, "legacy policy title"},
+		{"its own mark still needs the new shape", titler.Freshness{Title: legacy, Mark: matching, UserTurns: 2, Activity: shanghaiDay(1)}, titler.PlanName, "not a policy title"},
+		{"a mark that no longer matches is a hand rename", titler.Freshness{Title: legacy, Mark: different, UserTurns: 9, Activity: shanghaiDay(5)}, titler.PlanSkip, "set by hand"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := titler.Decide(tc.in)
+			if got.Plan != tc.plan || got.Reason != tc.reason {
+				t.Fatalf("Decide = %+v, want plan %s reason %q", got, tc.plan, tc.reason)
+			}
+			if got.Plan == titler.PlanRefresh {
+				t.Fatal("a legacy title was refreshed instead of renamed from scratch")
+			}
+		})
+	}
+	if titler.Conforms(titler.LangAuto, legacy) {
+		t.Fatal("a legacy title conformed to the compact contract")
+	}
+}
+
+func TestIsLegacy(t *testing.T) {
+	legacy := []string{
+		// Too many topic words for the new contract, under an old type word
+		// that is also an action.
+		"1210｜Fix｜Stripe retries for webhooks",
+		// A retired type word under a two-word topic.
+		"1210｜Explore｜x y",
+		"1210｜功能｜会议 总结",
+		"1210｜Optimize｜billing key",
+		"  0901｜Research｜topic  ",
+	}
+	for _, title := range legacy {
+		if !titler.IsLegacy(title) {
+			t.Errorf("IsLegacy(%q) = false, want true", title)
+		}
+	}
+	current := []string{
+		"",
+		// Old and new titles share the leading date: this one is conforming.
+		"1210｜Fix｜Stripe retries",
+		"1210｜修复｜Stripe 重试",
+		"my own name",
+		// The old shape needs a topic after its second separator.
+		"0901｜Fix｜",
+	}
+	for _, title := range current {
+		if titler.IsLegacy(title) {
+			t.Errorf("IsLegacy(%q) = true, want false", title)
+		}
+	}
+}
+
+// The withdrawn draft put the date at the end. Nothing recognizes that form:
+// it does not conform, it has no title day, and redating leaves it alone.
+func TestTailDatedTitleIsNotRecognized(t *testing.T) {
+	const tail = "Fix｜Go2 403｜1210"
+	late := time.Date(2026, 9, 1, 17, 30, 0, 0, time.UTC)
+	if titler.Conforms(titler.LangAuto, tail) {
+		t.Fatal("a tail-dated title conformed to the contract")
+	}
+	if titler.IsLegacy(tail) {
+		t.Fatal("a tail-dated title was read as a legacy title")
+	}
+	if got := titler.TitleDay(tail); got != "" {
+		t.Fatalf("TitleDay(%q) = %q, want no title day", tail, got)
+	}
+	if got := titler.Topic(tail); got != tail {
+		t.Fatalf("Topic(%q) = %q", tail, got)
+	}
+	if got := titler.Redate(tail, late); got != tail {
+		t.Fatalf("Redate(%q) = %q", tail, got)
+	}
+	// Clean scans for the contract, so this line is not a suggestion either.
+	if got := titler.Clean("修复｜清理 缓存｜0903", titler.LangChinese); got != "" {
+		t.Fatalf("Clean accepted a tail-dated title: %q", got)
+	}
+}
+
 // The date belongs to another, never to the model: a refreshed title carries
 // the Shanghai date of the latest activity whatever the answer said.
 func TestRedateKeepsTheTopicAndMovesTheDate(t *testing.T) {
 	late := time.Date(2026, 9, 1, 17, 30, 0, 0, time.UTC) // 01:30 on 09-02 in Shanghai
-	if got := titler.Redate("0901｜修复｜Stripe重试", late); got != "0902｜修复｜Stripe重试" {
+	if got := titler.Redate("0901｜修复｜Stripe 重试", late); got != "0902｜修复｜Stripe 重试" {
 		t.Fatalf("Redate = %q", got)
 	}
 	if got := titler.Redate("my own name", late); got != "my own name" {
 		t.Fatalf("Redate touched a non-policy title: %q", got)
 	}
+	// A legacy title is not the new shape, so it has no title day and is not
+	// redated until it is renamed.
+	if got := titler.Redate("0901｜Fix｜Stripe retries for webhooks", late); got != "0901｜Fix｜Stripe retries for webhooks" {
+		t.Fatalf("Redate touched a legacy title: %q", got)
+	}
 	if got := titler.Topic("0902｜Fix｜Stripe retries"); got != "Fix｜Stripe retries" {
 		t.Fatalf("Topic = %q", got)
 	}
-	if got := titler.TitleDay("09a1｜Fix｜x"); got != "" {
+	if got := titler.Topic("0902｜Fix｜Stripe retries for webhooks"); got != "0902｜Fix｜Stripe retries for webhooks" {
+		t.Fatalf("Topic dropped the date from a legacy title: %q", got)
+	}
+	if got := titler.TitleDay("0902｜Fix｜Stripe retries"); got != "0902" {
+		t.Fatalf("TitleDay = %q", got)
+	}
+	if got := titler.TitleDay("09a1｜Fix｜Stripe retries"); got != "" {
 		t.Fatalf("TitleDay accepted a non-date: %q", got)
+	}
+	// A title without the new shape has no title day, whatever its date.
+	if got := titler.TitleDay("0902｜Fix｜Stripe retries for webhooks"); got != "" {
+		t.Fatalf("TitleDay read a legacy title: %q", got)
 	}
 }
 
@@ -87,13 +196,13 @@ func TestRefreshPromptWeightsTheEnding(t *testing.T) {
 		msgs = append(msgs, model.Message{Role: model.RoleUser, Content: "turn " + string(rune('A'+i))})
 	}
 	prompt := titler.BuildPrompt(titler.Request{
-		Title: "0901｜修复｜Stripe重试", CreatedAt: shanghaiDay(1), Date: shanghaiDay(2),
+		Title: "0901｜修复｜Stripe 重试", CreatedAt: shanghaiDay(1), Date: shanghaiDay(2),
 		Messages: msgs, Refresh: true,
 	}, titler.LangChinese)
 	for _, want := range []string{
 		"MMDD is fixed to 0902",
-		"repeat its 类型 and 主题 unchanged",
-		"Current title: 0901｜修复｜Stripe重试",
+		"repeat its action, object, and state unchanged",
+		"Current title: 0901｜修复｜Stripe 重试",
 		"turn B", "turn C", // the opening keeps its intent
 		"turn H", "turn M", // the last six carry the rest
 	} {

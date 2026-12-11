@@ -1,20 +1,20 @@
 # OpenCode 2 title-policy adapter
 
 This adapter makes OpenCode 2's first automatic session title follow another's
-shared `MMDD｜Type｜Topic` policy, normally with one title model call.
+shared `MMDD｜Action｜object state` policy, normally with one title model call.
 
 It does four things:
 
 1. overrides the built-in hidden `title` agent with another's language policy
    from `~/.config/another/config.json`;
 2. uses the `title` hook to rewrite OpenCode's own title request so the model
-   answers with the finished `MMDD｜Type｜Topic`, dated with the session's
-   creation day in `Asia/Shanghai`; an answer that misses the policy is dated
-   or corrected (up to three corrective retries), then retained with the
-   creation date as a provisional title;
-3. listens for manual `Type｜Topic` renames and dates them through the official
-   `session.update()` API, and repairs unnamed or provisional titles when a
-   turn settles;
+   answers with the finished `MMDD｜Action｜object state`, dated with the
+   session's creation day in `Asia/Shanghai`; an answer that misses the policy
+   is dated or corrected (up to three corrective retries), then retained with
+   the creation date as a provisional title;
+3. listens for manual `Action｜object state` renames and dates them through the
+   official `session.update()` API, and repairs unnamed or provisional titles
+   when a turn settles;
 4. keeps its own titles current on idle: on the first turn of a later day, or
    after three more user turns, it asks the title model whether the session
    has moved on, and dates the result with the latest activity.
@@ -23,11 +23,20 @@ The refresh follows the same rule as `another rename --if-stale`, which names
 the other agents' sessions. The plugin records the last title it wrote in its
 own storage (`ctx.storage`, key `title-mark:<session>`). A title that differs
 from that record was set by someone else and is never refreshed; a policy
-title with no record predates the feature and is adopted. The refresh prompt
-weighs the latest user messages, attachment metadata, and recent assistant text,
-and keeps the current `Type｜Topic` when the
-model repeats it, so it still offers no refusal word. A kept topic on a later
-day is only redated. Turns that meet neither condition make no model call.
+title with no record predates the feature and is adopted. The refresh
+prompt weighs the latest user messages, attachment metadata, and recent
+assistant text, and keeps the current action, object, and state when the model
+repeats them, so it still offers no refusal word. A kept title on a later day
+is only redated. Turns that meet neither condition make no model call.
+
+Titles in the earlier `MMDD｜Type｜Topic` shape that the plugin owns are renamed
+into the new shape the next time their session completes a turn. The rename
+starts from the session rather than from the old title, so the model is asked
+to name it from scratch and is never invited to repeat the old type and topic.
+An earlier title that already satisfies the new contract, such as
+`1210｜Fix｜Stripe retries`, is kept as it is rather than renamed. A legacy title
+with no record and one whose record matches it are both renamed; one a person
+rewrote is left alone. No option selects the old format.
 
 The idle repair exists because OpenCode 2 asks for a title once, moments after the
 first prompt, and never asks again. When that single request does not land —
@@ -59,16 +68,17 @@ Prompts include at most three attachment names/MIME types/descriptions per user
 message and the last two assistant text replies (1,000 characters each). They omit
 attachment bytes and URLs, tool output, and reasoning. Screenshot-only openings
 remain provisional until an assistant explanation is available, allowing a label
-such as `Image 1` to become a meaningful topic at the end of the first turn.
+such as `Image 1` to become a meaningful object and state at the end of the
+first turn.
 
-English-category titles containing Han characters in their topic are rejected,
-even when the category itself is English. Chinese titles may retain English
-technical names. Validation is local and adds no model call for valid output.
-Rejected output gets at most three correction rounds, stopping on the first
-valid answer. If every correction is invalid or throws, the first rejected
+English-action titles containing Han characters in the object or state are
+rejected, even when the action itself is English. Chinese titles may retain
+English technical names. Validation is local and adds no model call for valid
+output. Rejected output gets at most three correction rounds, stopping on the
+first valid answer. If every correction is invalid or throws, the first rejected
 answer is retained, not the last rejection or a generic replacement. An empty
 or refused original answer, or a failed initial generation, uses the dated
-`Explore｜Untitled session` / `探索｜未命名会话` fallback when possible.
+`Ask｜session untitled` / `提问｜会话 未命名` fallback when possible.
 
 The first title is OpenCode 2's own title request: the `title` hook replaces
 its system and user message with the dated policy and the plugin's prompt, so
@@ -77,7 +87,7 @@ OpenCode stores that answer itself; the plugin learns it from the rename that
 follows and renames again only when the answer misses the policy. OpenCode
 stores it only if nobody renamed the session meanwhile, and the plugin tells the
 answer from a person's rename by the usage OpenCode records just before it, or
-else by the answer's `Type｜Topic` shape. A person's rename always wins.
+else by the answer's `Action｜object state` shape. A person's rename always wins.
 
 Repairs, corrections, and refreshes call `session.generate` on the session
 itself, which returns the answer without storing anything. The `generate` hook
@@ -119,10 +129,10 @@ so an earlier escape hatch named every unsummarizable session `KEEP`. Automatic
 refusals now go through the same correction budget and provisional fallback.
 The manual-rename listener still replaces a refusal with a dated generic title.
 Child sessions keep the name of the task that spawned them. A manual rename
-that happens to be exactly `Type｜Topic` is treated as policy output and gets
-the date; write anything else to opt out. Either way it is the person's title,
-not the plugin's, so idle refreshes leave it alone. This targets the OpenCode 2.2.5
-plugin API version pinned in `package.json`.
+that happens to be exactly `Action｜object state` is treated as policy output
+and gets the date; write anything else to opt out. Either way it is the person's
+title, not the plugin's, so idle refreshes leave it alone. This targets the
+OpenCode 2.2.5 plugin API version pinned in `package.json`.
 
 ## Develop
 

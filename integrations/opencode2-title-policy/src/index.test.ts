@@ -52,7 +52,7 @@ async function harness(options: {
   const location = options.location ?? { directory: configRoot }
   const session = { title: options.title ?? "", location: options.sessionLocation ?? location,
     parentID: options.parentID, time: { created: options.created ?? Date.now(), archived: options.archived } }
-  const state = { messages: options.messages ?? [user("msg_1")], answer: options.answer ?? "Fix｜Automatic title recovery" }
+  const state = { messages: options.messages ?? [user("msg_1")], answer: options.answer ?? "Fix｜Automatic recovery" }
   const storage = options.storage ?? new Map<string, unknown>()
   if (options.mark) storage.set("title-mark:ses_test", options.mark)
   // updates are the plugin's own renames; requests are its own generations;
@@ -166,12 +166,12 @@ async function harness(options: {
 
 test("the first title rewrites OpenCode's own request and is final as answered", async () => {
   const created = Date.parse("2026-09-15T23:30:00Z")
-  const f = await harness({ answer: "0916｜Research｜OpenCode title dates", created })
+  const f = await harness({ answer: "0916｜Check｜title dates", created })
   try {
-    assert.equal(await f.title(), "0916｜Research｜OpenCode title dates")
+    assert.equal(await f.title(), "0916｜Check｜title dates")
     assert.equal(f.prompts.length, 1)
     assert.match(f.prompts[0], /Name the session that begins with this message[\s\S]*Fix automatic session titles/)
-    assert.match(f.systems[0], /exact form 0916｜Type｜Topic/)
+    assert.match(f.systems[0], /exact form 0916｜Action｜object state/)
     assert.deepEqual(f.updates, [], "an answer that already follows the policy is not renamed again")
     assert.equal(f.requests(), 0)
     assert.equal(f.mark()?.title, f.session.title)
@@ -181,10 +181,10 @@ test("the first title rewrites OpenCode's own request and is final as answered",
 })
 
 test("an undated first answer is dated and owned", async () => {
-  const f = await harness({ answer: "Research｜OpenCode title dates", created: Date.parse("2026-09-15T23:30:00Z") })
+  const f = await harness({ answer: "Check｜title dates", created: Date.parse("2026-09-15T23:30:00Z") })
   try {
-    assert.equal(await f.title(), "0916｜Research｜OpenCode title dates")
-    assert.deepEqual(f.updates, ["0916｜Research｜OpenCode title dates"])
+    assert.equal(await f.title(), "0916｜Check｜title dates")
+    assert.deepEqual(f.updates, ["0916｜Check｜title dates"])
     assert.equal(f.mark()?.manual, undefined)
   } finally { await f.cleanup() }
 })
@@ -201,18 +201,18 @@ test("child sessions keep their native names on both title and idle paths", asyn
 })
 
 for (const validAt of [1, 3]) test(`language correction succeeds on corrective retry ${validAt}`, async () => {
-  const f = await harness({ answer: [...Array(validAt).fill("Fix｜Argon流量未转发至sub2api"), "Fix｜Argon traffic not forwarded to sub2api"] })
+  const f = await harness({ answer: [...Array(validAt).fill("Fix｜Argon 流量"), "Fix｜Argon traffic"] })
   try {
     await f.title()
     await until(() => f.mark() !== undefined)
-    assert.equal(f.session.title, `${today()}｜Fix｜Argon traffic not forwarded to sub2api`)
+    assert.equal(f.session.title, `${today()}｜Fix｜Argon traffic`)
     assert.equal(f.prompts.length, validAt + 1)
     assert.match(f.prompts.at(-1)!, /did not satisfy the title policy/)
     assert.equal(f.mark()?.provisional, false)
   } finally { await f.cleanup() }
 })
 
-for (const original of ["not a title", "Fix｜Argon流量未转发至sub2api"]) test(`retained original recovers on the next completed turn: ${original}`, async () => {
+for (const original of ["not a title", "Fix｜Argon 流量"]) test(`retained original recovers on the next completed turn: ${original}`, async () => {
   const f = await harness({ answer: [original, "KEEP", "none", "N/A", "Fix｜Recovered title"] })
   try {
     await f.title()
@@ -233,20 +233,20 @@ test("a first title that never arrives becomes an owned fallback and recovers", 
     assert.equal(await f.title(), "")
     await f.idle()
     await until(() => f.mark() !== undefined)
-    assert.equal(f.session.title, `${today()}｜Explore｜Untitled session`)
+    assert.equal(f.session.title, `${today()}｜Ask｜session untitled`)
     assert.equal(f.mark()?.provisional, true)
     assert.equal(f.requests(), 1)
-    f.state.answer = "Fix｜Gateway title recovery"
+    f.state.answer = "Fix｜Gateway recovery"
     f.state.messages.push(user("msg_2"))
     await f.idle()
     await until(() => f.mark()?.provisional === false)
-    assert.equal(f.session.title, `${today()}｜Fix｜Gateway title recovery`)
+    assert.equal(f.session.title, `${today()}｜Fix｜Gateway recovery`)
     assert.match(readFileSync(join(configRoot, "another", "opencode-title-policy.log"), "utf8"), /generation_failed.*ses_test.*gateway unavailable/)
   } finally { await f.cleanup() }
 })
 
 test("duplicate idle/completion events and reloads respect the bounded retry budget", async () => {
-  const fallback = `${today()}｜Explore｜Untitled session`
+  const fallback = `${today()}｜Ask｜session untitled`
   const f = await harness({ title: fallback, answer: new Error("offline"),
     mark: { title: fallback, userTurns: 1, at: Date.now(), provisional: true, attempts: 0 } })
   try {
@@ -261,7 +261,7 @@ test("duplicate idle/completion events and reloads respect the bounded retry bud
       assert.equal(f.mark()?.attempts, i)
     }
     await f.cleanup()
-    const reloaded = await harness({ title: f.session.title, storage: f.storage, answer: "Fix｜Recovery after cooldown",
+    const reloaded = await harness({ title: f.session.title, storage: f.storage, answer: "Fix｜Cooldown recovery",
       messages: Array.from({ length: 4 }, (_, i) => user(`msg_${i + 1}`)) })
     try {
       await reloaded.idle()
@@ -269,12 +269,12 @@ test("duplicate idle/completion events and reloads respect the bounded retry bud
       reloaded.state.messages = Array.from({ length: 6 }, (_, i) => user(`msg_${i + 1}`))
       await reloaded.idle()
       await until(() => reloaded.mark()?.provisional === false)
-      assert.equal(reloaded.session.title, `${today()}｜Fix｜Recovery after cooldown`)
+      assert.equal(reloaded.session.title, `${today()}｜Fix｜Cooldown recovery`)
     } finally { await reloaded.cleanup() }
   } finally { await f.cleanup() }
 })
 
-for (const partial of ["Explore｜Untitled session", "not a title"]) test(`legacy owned provisional titles also recover: ${partial}`, async () => {
+for (const partial of ["Ask｜session untitled", "not a title"]) test(`owned non-policy titles also recover: ${partial}`, async () => {
   const title = `${today()}｜${partial}`
   const f = await harness({ title, mark: { title, userTurns: 1, at: Date.now() } })
   try {
@@ -282,6 +282,38 @@ for (const partial of ["Explore｜Untitled session", "not a title"]) test(`legac
     await until(() => f.mark()?.provisional === false)
     assert.equal(f.requests(), 1)
   } finally { await f.cleanup() }
+})
+
+test("an owned legacy title is renamed from scratch into the new shape", async () => {
+  const legacy = "1210｜Fix｜Stripe retries for webhooks"
+  const f = await harness({ title: legacy, mark: { title: legacy, userTurns: 1, at: Date.now() }, answer: "Fix｜Stripe timeouts" })
+  try {
+    await f.idle({ type: "session.execution.succeeded" })
+    await until(() => f.session.title === `${today()}｜Fix｜Stripe timeouts`)
+    assert.equal(f.session.title, `${today()}｜Fix｜Stripe timeouts`)
+    assert.equal(f.requests(), 1)
+    assert.match(f.prompts[0], /Name the session that begins with this message/)
+    assert.doesNotMatch(f.prompts[0], /still describes the latest work/, "a legacy title is not offered back as a refresh")
+    assert.match(f.prompts[0], /Fix automatic session titles/)
+    assert.equal(f.mark()?.title, f.session.title)
+  } finally { await f.cleanup() }
+})
+
+test("an unmarked legacy title is renamed, and a legacy title rewritten by hand is left alone", async () => {
+  const legacy = "1210｜Fix｜Stripe retries for webhooks"
+  const unmarked = await harness({ title: legacy, answer: "Fix｜Stripe timeouts" })
+  try {
+    await unmarked.idle()
+    await until(() => unmarked.session.title === `${today()}｜Fix｜Stripe timeouts`)
+    assert.equal(unmarked.session.title, `${today()}｜Fix｜Stripe timeouts`)
+    assert.equal(unmarked.requests(), 1)
+  } finally { await unmarked.cleanup() }
+  const renamed = await harness({ title: legacy, mark: { title: "Stripe billing", userTurns: 1, at: Date.now() } })
+  try {
+    await renamed.idle()
+    assert.equal(renamed.requests(), 0)
+    assert.equal(renamed.session.title, legacy)
+  } finally { await renamed.cleanup() }
 })
 
 test("normal titles are adopted, refreshed after three more turns, and redated on a later day", async () => {
@@ -295,10 +327,10 @@ test("normal titles are adopted, refreshed after three more turns, and redated o
     assert.equal(f.requests(), 0)
     f.state.messages.push(user("msg_4"))
     await f.idle()
-    await until(() => f.session.title === `${today()}｜Fix｜Automatic title recovery`)
+    await until(() => f.session.title === `${today()}｜Fix｜Automatic recovery`)
     assert.equal(f.requests(), 1)
     const [refresh] = f.sent
-    assert.match(refresh.system[0].text, new RegExp(`exact form ${today()}｜Type｜Topic`))
+    assert.match(refresh.system[0].text, new RegExp(`exact form ${today()}｜Action｜object state`))
     assert.equal(refresh.messages.length, 1, "no conversation history leaves with a title request")
     assert.match(refresh.messages[0].content[0].text, /The session has continued since its current title was written/)
     assert.deepEqual(refresh.tools, {})
@@ -377,7 +409,7 @@ test("archived temporary title sessions are ignored before deletion", async () =
   } finally { await f.cleanup() }
 })
 
-for (const incoming of ["My manual title", "Fix｜My chosen topic", `${today()}｜Explore｜Untitled session`]) {
+for (const incoming of ["My manual title", "Fix｜My chosen topic", `${today()}｜Ask｜session untitled`]) {
   test(`manual rename cancels provisional ownership: ${incoming}`, async () => {
     const f = await harness({ answer: "not a title" })
     try {
@@ -397,9 +429,9 @@ for (const incoming of ["My manual title", "Fix｜My chosen topic", `${today()}�
 test("a policy-shaped manual title without an old mark remains manual", async () => {
   const f = await harness()
   try {
-    await f.rename("Fix｜My chosen topic")
+    await f.rename("Fix｜chosen topic")
     await f.idle()
-    assert.equal(f.session.title, `${today()}｜Fix｜My chosen topic`)
+    assert.equal(f.session.title, `${today()}｜Fix｜chosen topic`)
     assert.equal(f.mark()?.manual, true)
     assert.equal(f.requests(), 0)
   } finally { await f.cleanup() }
@@ -434,18 +466,18 @@ test("workspace identity is part of location ownership", async () => {
 
 test("screenshot-only titles retry with the assistant explanation and attachment metadata", async () => {
   const f = await harness({ messages: [{ id: "msg_image", type: "user", text: '"Image 1"', files: [{ mime: "image/png", name: "screenshot.png" }] }],
-    answer: "Explore｜Image 1" })
+    answer: "Check｜Image 1" })
   try {
     await f.title()
     await until(() => f.mark() !== undefined)
     assert.equal(f.mark()?.provisional, true)
     assert.match(f.prompts[0], /screenshot.png \(image\/png\)/)
     f.state.messages.push({ id: "msg_reply", type: "assistant", content: [{ type: "text", text: "This screenshot shows a Ghostty fullscreen issue after unplugging the external monitor." }] })
-    f.state.answer = "Fix｜Ghostty fullscreen after monitor disconnect"
+    f.state.answer = "Fix｜Ghostty monitor"
     await f.idle({ type: "session.execution.succeeded" })
     await until(() => f.mark()?.provisional === false)
     assert.match(f.prompts.at(-1)!, /Ghostty fullscreen issue/)
-    assert.equal(f.session.title, `${today()}｜Fix｜Ghostty fullscreen after monitor disconnect`)
+    assert.equal(f.session.title, `${today()}｜Fix｜Ghostty monitor`)
     await f.idle()
     assert.equal(f.prompts.length, 2)
   } finally { await f.cleanup() }
@@ -499,11 +531,11 @@ test("completion waits for a slow first title before retrying its fallback", asy
     f.emit({ type: "session.execution.succeeded" })
     await pause()
     assert.equal(f.requests(), 0)
-    f.state.answer = "Fix｜Recovered slow title"
-    slow.resolve("Explore｜Untitled session")
+    f.state.answer = "Fix｜Slow recovery"
+    slow.resolve("Ask｜session untitled")
     await first
-    await until(() => f.session.title === `${today()}｜Fix｜Recovered slow title`)
-    assert.equal(f.session.title, `${today()}｜Fix｜Recovered slow title`)
+    await until(() => f.session.title === `${today()}｜Fix｜Slow recovery`)
+    assert.equal(f.session.title, `${today()}｜Fix｜Slow recovery`)
     assert.equal(f.prompts.length, 2)
     assert.equal(f.requests(), 1)
   } finally { await f.cleanup() }

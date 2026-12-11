@@ -292,11 +292,11 @@ another providers doctor
 
 `v0.15.9` 修复了 Windows 下选择 Qwen Code 后没有标题建议的问题：提示词改由标准输入完整传递，避免 npm 的 `qwen.cmd` 在第一个换行处截断标题规则和会话正文。沿用已配置的账号和模型，运行 `another update` 即可升级。
 
-如果 setup 中指定了 agent，按 `r` 会以原始标题打开重命名框，同时在后台请求该 agent 生成标题。规则由 another 自己执行，不依赖任何 Skill：中文为 `MMDD｜类型｜主题`，英文为 `MMDD｜Type｜Topic`；日期取自索引中的创建时间并转换到 `Asia/Shanghai`，不会交给模型猜测。模型看到的不是整场会话：开头几条消息定意图，末尾几条说明这场会话最终做成了什么，中段消息不进入提示词；单条消息和整段正文各有截断，提示词保持很小。
+如果 setup 中指定了 agent，按 `r` 会以原始标题打开重命名框，同时在后台请求该 agent 生成标题。规则由 another 自己执行，不依赖任何 Skill：中文为 `MMDD｜动作｜对象 状态`，英文为 `MMDD｜Action｜object state`，例如 `1210｜Fix｜Go2 403`；日期取自索引中的创建时间并转换到 `Asia/Shanghai`，不会交给模型猜测。模型看到的不是整场会话：开头几条消息定意图，末尾几条说明这场会话最终做成了什么，中段消息不进入提示词；单条消息和整段正文各有截断，提示词保持很小。
 
 setup 第二页选 agent 和语言，按 `Enter` 进第三页选模型：模型列表由该 agent 的 CLI 自己给出（`pi --list-models`、`agy models`），输入任意字符即时过滤，第一行「默认模型」表示交给 CLI 自己决定，最后一行可以手输一个列表里还没有的模型名。从 `v0.15.7` 起，OpenCode 这一路问的是它自己的服务器（`/api/model`），也就是客户端里 `/models` 显示的那一份，你在 `opencode.json(c)` 里自定义的 provider 也在其中；旧版本没有这个端点时回落到 `opencode models`。之前用的就是那个子命令，而它要为启动目录现解析一份目录——another 的探测跑在一次性临时目录里，于是拿到的是还没解析完的中间态：先是空，再是整个 models.dev，自定义 provider 根本轮不到。Claude Code 和 Qwen Code 没有列模型的子命令，但各自的 headless 控制协议能返回当前配置可用的模型目录；another 只发控制请求，不发提示词，也不产生模型调用。Codex 没有可问的接口，直接进手输，页面会说明原因——列一份猜出来的模型 ID 只会让 `--model` 在重命名时才报错。
 
-setup 第二页用 `←→` 选标题语言（与第一页的界面语言互不影响）：**Auto**（默认）、**English**、**中文**。Auto 看第一条有效用户消息：含汉字就用中文，否则用英文。日期和 `｜` 分隔符在三种语言下都不变；八类语义一一对应：功能／Feature、设计／Design、修复／Fix、优化／Optimize、发布／Release、探索／Explore、文档／Docs、研究／Research。
+setup 第二页用 `←→` 选标题语言（与第一页的界面语言互不影响）：**Auto**（默认）、**English**、**中文**。Auto 看第一条有效用户消息：含汉字就用中文，否则用英文。日期和 `｜` 分隔符在三种语言下都不变；九个动作一一对应：设计／Design、构建／Build、迭代／Iterate、修复／Fix、维护／Maint、发布／Ship、文档／Doc、提问／Ask、检查／Check。动作后面固定两个词：对象是手上那个具体产物，状态是把这场会话和同一对象的其他会话区分开的那个词；一个词说不完就把两个词连写成一个。标题这样短，在很窄的侧栏里也能读全。
 
 不符合格式的建议、关闭输入框后才到达的建议和失败请求都会被丢弃，不会覆盖已输入的文字。agent 在临时目录中运行，因此当前项目的指令不会进入标题请求。
 
@@ -318,7 +318,7 @@ OpenCode V2 可以在首次自动命名时直接执行同一规则，而不额�
 
 Claude Code 在会话退出后应用标题策略。在 `another setup` 第二页启用「Claude Code 标题钩子」，或运行 `another integrations install claude-code-title-policy`，即可将 `SessionEnd` 钩子写入 Claude Code 的 `settings.json`。安装会原位替换旧脚本条目，保留其他设置和钩子。标题在后台更新，写入 Claude Code 原生的 `custom-title` 记录，并保留手工标题。详见[钩子说明](integrations/claude-code-title-hook/)。Codex 暂无稳定的原生标题策略接口，仍由 another 整理。
 
-这些适配器写下的标题会跟着会话变（动态标题），不会停在第一轮。another 自己写的标题满足下面任一条件就重新判断一次：会话在新的一天又有了活动（比如隔天继续），或者同一天里比上次命名多了 3 轮用户发言。重新判断时模型主要看最近几轮；话题没变就保留原来的「类型｜主题」，变了就换。标题开头的 `MMDD` 跟着最近一次活动走，所以今天续上的老会话会显示今天的日期；创建日期仍在列表的列里。没到条件的轮次不调用模型。手动起的标题一律保留：another 记下自己最后写过的标题，当前标题和它不一样就说明是别人改的，以后不再动；把标题清空即交还给自动命名。Pi、Antigravity、Crush、Claude Code 走 `another rename --auto --if-stale`（Qwen Code 由后台分离的 `another title-policy qwen` 触发同一逻辑），记录存在 another 配置目录的 `title-marks/` 下；OpenCode 插件与 OMP 扩展分别用插件自己的状态或 `title-marks/` 标记执行同一规则。Claude Code 的钩子只在会话结束时触发，所以它的标题在每次退出时更新。旧版本装的钩子仍带 `--skip-conforming`，这个参数继续可用，含义等同 `--if-stale --replace-native`；重新运行 setup 或 `another integrations install` 即可换成新钩子。
+这些适配器写下的标题会跟着会话变（动态标题），不会停在第一轮。another 自己写的标题满足下面任一条件就重新判断一次：会话在新的一天又有了活动（比如隔天继续），或者同一天里比上次命名多了 3 轮用户发言。重新判断时模型主要看最近几轮；话题没变就保留原来的「动作｜对象 状态」，变了就换。标题开头的 `MMDD` 跟着最近一次活动走，所以今天续上的老会话会显示今天的日期；创建日期仍在列表的列里。没到条件的轮次不调用模型。手动起的标题一律保留：another 记下自己最后写过的标题，当前标题和它不一样就说明是别人改的，以后不再动；把标题清空即交还给自动命名。早期版本写成 `MMDD｜类型｜主题` 的标题，只要仍归 another 所有，会在会话下一次有活动时改成现在的格式；已经符合现在格式的和手动改过的不动。Pi、Antigravity、Crush、Claude Code 走 `another rename --auto --if-stale`（Qwen Code 由后台分离的 `another title-policy qwen` 触发同一逻辑），记录存在 another 配置目录的 `title-marks/` 下；OpenCode 插件与 OMP 扩展分别用插件自己的状态或 `title-marks/` 标记执行同一规则。Claude Code 的钩子只在会话结束时触发，所以它的标题在每次退出时更新。旧版本装的钩子仍带 `--skip-conforming`，这个参数继续可用，含义等同 `--if-stale --replace-native`；重新运行 setup 或 `another integrations install` 即可换成新钩子。
 
 `v0.26.2` 修复了自动标题钩子的误报警：开场只有 `test` 等内容、标题模型暂不提供建议时，`--if-stale` 保留原生标题并正常结束，后续空闲回合仍可重试。真实模型／命令失败和 Doubao 首次必需标题生成失败仍会报错。升级二进制即可生效，无需重装钩子。
 
@@ -347,7 +347,7 @@ another relocate <session-id>... --to-dir <path> [--from ID] [--fork | --move] [
 another relocate <session-id> --to-dir ../feature-worktree --create -y
 
 # 改名（写进该 agent 自己的标题存储）
-another rename <session-id> --title "0908｜功能｜标题策略" [--from ID]
+another rename <session-id> --title "0908｜构建｜标题 策略" [--from ID]
 another rename <session-id> --auto [--dry-run]   # 交给已配置的标题 agent
 
 # 可移植备份

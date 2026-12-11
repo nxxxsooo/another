@@ -1,6 +1,7 @@
 package titler
 
 import (
+	"regexp"
 	"strings"
 	"time"
 
@@ -63,26 +64,33 @@ type Decision struct {
 // Decide applies the dynamic title rule. A title another owns is refreshed
 // when the session moves to a later day or gains RefreshTurns user turns; a
 // title someone else set is never replaced, except an agent's own automatic
-// name when the caller says the agent produces those.
+// name when the caller says the agent produces those, and a legacy title with
+// no mark, which needs a new name in the compact shape.
 func Decide(f Freshness) Decision {
 	title := strings.TrimSpace(f.Title)
 	if title == "" {
 		return Decision{Plan: PlanName, Reason: "untitled"}
 	}
 	conforms := Conforms(f.Language, title)
+	legacy := IsLegacy(title)
 	switch {
 	case f.Mark != nil && f.Mark.Title != title:
 		// Agents name a session once, when it starts. A title that changed
 		// after another wrote its own came from a person.
 		return Decision{Plan: PlanSkip, Reason: "set by hand"}
+	case legacy && f.Mark == nil:
+		// A legacy title predates marks; before this change it was adopted as
+		// another's. It carries the retired shape and a topic the model must
+		// not be invited to repeat, so it is renamed from scratch.
+		return Decision{Plan: PlanName, Reason: "legacy policy title"}
 	case f.Mark == nil && !conforms:
 		if f.ReplaceNative {
 			return Decision{Plan: PlanName, Reason: "agent title"}
 		}
 		return Decision{Plan: PlanSkip, Reason: "set by hand"}
 	case !conforms:
-		// another wrote it, but it no longer passes the policy — the
-		// language setting changed since.
+		// another wrote it, but it no longer passes the policy — a legacy
+		// title it owns, or a language setting that changed since.
 		return Decision{Plan: PlanName, Reason: "not a policy title"}
 	}
 	if day := MMDD(f.Activity); day != "" && day != TitleDay(title) {
@@ -101,33 +109,48 @@ func Decide(f Freshness) Decision {
 	return Decision{Plan: PlanSkip, Reason: "fresh"}
 }
 
-// TitleDay is the MMDD a policy title carries, or "" for any other title.
-func TitleDay(title string) string {
-	day, _, ok := strings.Cut(strings.TrimSpace(title), Separator)
-	if !ok || len(day) != 4 || strings.Trim(day, "0123456789") != "" {
-		return ""
-	}
-	return day
+// legacyTitle matches the retired title shape: a leading date, one of the eight
+// old type words, then a topic. Old and new titles share the leading date, so a
+// match alone is not enough — the title also has to fail the new contract.
+var legacyTitle = regexp.MustCompile(`^[0-9]{4}｜(?:Feature|Design|Fix|Optimize|Release|Explore|Docs|Research|功能|设计|修复|优化|发布|探索|文档|研究)｜\S`)
+
+// IsLegacy reports whether a title has the retired shape. Old and new titles
+// both lead with the date, and four old type words are also actions, so a title
+// that satisfies the new contract is simply conforming, not legacy.
+func IsLegacy(title string) bool {
+	title = strings.TrimSpace(title)
+	return legacyTitle.MatchString(title) && !Conforms(LangAuto, title)
 }
 
-// Redate puts day on a policy title, keeping its type and topic. The model is
+// TitleDay is the MMDD a compact title carries first, or "" for anything else.
+func TitleDay(title string) string {
+	title = strings.TrimSpace(title)
+	if !titleShape.MatchString(title) {
+		return ""
+	}
+	return title[:4]
+}
+
+// Redate puts day on a policy title, keeping its action and topic. The model is
 // told the date, but nothing it returns is trusted to carry it.
 func Redate(title string, day time.Time) string {
 	title = strings.TrimSpace(title)
 	date := MMDD(day)
-	if date == "" || TitleDay(title) == "" {
+	existing := TitleDay(title)
+	if date == "" || existing == "" {
 		return title
 	}
-	return date + title[len(TitleDay(title)):]
+	return date + strings.TrimPrefix(title, existing)
 }
 
 // Topic is a policy title without its date: the part a refresh may change.
 func Topic(title string) string {
 	title = strings.TrimSpace(title)
-	if day := TitleDay(title); day != "" {
-		return strings.TrimPrefix(title[len(day):], Separator)
+	day := TitleDay(title)
+	if day == "" {
+		return title
 	}
-	return title
+	return strings.TrimPrefix(title, day+Separator)
 }
 
 // UserTurns counts what a person said, the unit the drift rule is measured in.

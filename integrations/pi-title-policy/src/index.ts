@@ -2,8 +2,9 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { spawn } from "node:child_process"
 
 // another names a Pi session by asking another itself, not by talking to a
-// model here. The binary already owns the title agent, the MMDD｜Type｜Topic
-// policy, the language setting, and the validation that rejects a refusal —
+// model here. The binary already owns the title agent, the
+// MMDD｜Action｜object state policy, the language setting, and the validation
+// that rejects a refusal —
 // reimplementing any of that in an extension would create a second policy that
 // drifts from the one every other agent gets.
 //

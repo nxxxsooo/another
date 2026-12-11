@@ -49,7 +49,7 @@ func TestSuggestQwenPreservesPrompt(t *testing.T) {
 				CreatedAt: time.Date(2026, 9, 3, 2, 0, 0, 0, time.UTC),
 				Messages:  []model.Message{{Role: model.RoleUser, Content: content}},
 			})
-			if err != nil || got != "0903｜修复｜标题输入传递" {
+			if err != nil || got != "0903｜修复｜标题 输入" {
 				t.Fatalf("Suggest = %q, %v", got, err)
 			}
 			raw, err := os.ReadFile(capture)
@@ -60,7 +60,7 @@ func TestSuggestQwenPreservesPrompt(t *testing.T) {
 			if err := json.Unmarshal(raw, &received); err != nil {
 				t.Fatal(err)
 			}
-			for _, want := range []string{"MMDD is fixed to 0903", "MMDD｜类型｜主题", "<<<SESSION\nuser: " + content + "\nSESSION\n"} {
+			for _, want := range []string{"MMDD is fixed to 0903", "- Format: MMDD｜Action｜object state", "<<<SESSION\nuser: " + content + "\nSESSION\n"} {
 				if !strings.Contains(received.Stdin, want) {
 					t.Errorf("Qwen stdin missing %q; received %q", want, received.Stdin)
 				}
@@ -104,6 +104,6 @@ func TestQwenInputHelper(t *testing.T) {
 	if err := os.WriteFile(path, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	fmt.Println("0903｜修复｜标题输入传递")
+	fmt.Println("0903｜修复｜标题 输入")
 	os.Exit(0)
 }

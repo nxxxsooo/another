@@ -103,7 +103,7 @@ func TestMain(m *testing.M) {
 				panic(err)
 			}
 		}
-		fmt.Println("0903｜Fix｜Release title services")
+		fmt.Println("0903｜Fix｜release services")
 		os.Exit(0)
 	}
 	os.Exit(m.Run())
@@ -199,7 +199,7 @@ func TestSuggestCleansUpOpenCode(t *testing.T) {
 				got, err := titler.Suggest(ctx, titler.Config{Provider: provider, Model: "test/title-model", Language: titler.LangEnglish}, req)
 				switch scenario {
 				case "success", "launcher":
-					if err != nil || got != "0903｜Fix｜Release title services" {
+					if err != nil || got != "0903｜Fix｜release services" {
 						t.Fatalf("Suggest = %q, %v", got, err)
 					}
 				case "declined":

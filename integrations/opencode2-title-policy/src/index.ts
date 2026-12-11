@@ -1,7 +1,7 @@
 import type { Plugin } from "@opencode/plugin"
 import { diagnostic, errorDetail } from "./diagnostics.ts"
 import {
-  cleanGenerated, decideRefresh, fallbackTitle, finalizeTitle, isFallbackTitle,
+  cleanGenerated, decideRefresh, fallbackTitle, finalizeTitle, isFallbackTitle, isLegacyTitle,
   isRefusal, loadLanguage, mmdd, parseMark, parsePartialTitle, redate,
   refreshPrompt, repairPrompt, retryAttempts, sameLocation, titleContext, titlePrompt, topicOf,
   type Mark,
@@ -37,8 +37,9 @@ function wait(ms: number, signal: AbortSignal): Promise<void> {
   })
 }
 
-// A model may date its answer itself; the date is the plugin's to decide.
-const undated = (answer: string) => cleanGenerated(answer).replace(/^\d{4}｜/u, "")
+// A model may date its answer itself; the date is the plugin's to decide. The
+// date leads, so an answer that carries one loses only its head.
+const undated = (answer: string) => cleanGenerated(answer).replace(/^[0-9]{4}｜/u, "")
 const sessionMissing = (error: unknown) => errorDetail(error).type === "Session.NotFoundError"
 
 const plugin = {
@@ -126,6 +127,8 @@ const plugin = {
       } catch { controller.signal.throwIfAborted() }
       const day = mmdd(date)
       if (!day) return
+      // Retaining a rejected answer keeps its words and only writes the date
+      // in front, so the next turn can recognize the session by them.
       const title = original && !isRefusal(original) ? `${day}｜${original}` : fallbackTitle(date, language)
       return title ? { title, provisional: true } : undefined
     }
@@ -226,9 +229,12 @@ const plugin = {
           return
         }
         let result: Generated | undefined
-        const prompt = session.title?.trim()
-          ? refreshPrompt(session.title, context.users, context.assistant)
-          : repairPrompt(context.users[0], context.assistant)
+        const current = session.title?.trim()
+        // A legacy `MMDD｜Type｜Topic` title is renamed from scratch: the
+        // refresh prompt would invite the model to keep the old type and topic.
+        const prompt = !current || isLegacyTitle(current)
+          ? repairPrompt(context.users[0], context.assistant)
+          : refreshPrompt(current, context.users, context.assistant)
         if (decision.plan === "retry") {
           result = await generateTitle(sessionID, prompt, session.title ? now : session.time.created)
           // Don't replace a descriptive provisional title with a generic one
