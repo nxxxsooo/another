@@ -87,28 +87,115 @@ func LanguageLabel(l Language) string {
 	}
 }
 
-// types is the skill's fixed vocabulary per language. A suggestion outside it
-// is discarded rather than shown, so a drifting model cannot invent a ninth
-// category. The English list is a one-to-one translation, so a batch that
-// mixes languages still groups by the same eight kinds of work.
+// types is the fixed action vocabulary per language, in canonical order. A
+// suggestion outside it is discarded rather than shown, so a drifting model
+// cannot invent a tenth action. The two lists are one-to-one, so a batch that
+// mixes languages still groups by the same nine kinds of work.
 var types = map[Language][]string{
-	LangChinese: {"功能", "设计", "修复", "优化", "发布", "探索", "文档", "研究"},
-	LangEnglish: {"Feature", "Design", "Fix", "Optimize", "Release", "Explore", "Docs", "Research"},
+	LangChinese: {"设计", "构建", "迭代", "修复", "维护", "发布", "文档", "提问", "检查"},
+	LangEnglish: {"Design", "Build", "Iterate", "Fix", "Maint", "Ship", "Doc", "Ask", "Check"},
 }
 
+// Positions in a vocabulary list. The lists are declared in canonical order
+// and the prompt names every action by position, so the English and Chinese
+// wording cannot drift: 提问 takes the place of Ask wherever it appears.
+const (
+	actDesign = iota
+	actBuild
+	actIterate
+	actFix
+	actMaint
+	actShip
+	actDoc
+	actAsk
+	actCheck
+)
+
+// actionName names one action in lang, by its canonical position.
+func actionName(lang Language, i int) string { return types[lang][i] }
+
+// titlePatterns is the full contract for one language: the leading date, the
+// action, and exactly two topic words separated by one space. The date stays
+// where titles have always carried it, so a title reads as dated the same way
+// whichever build wrote it.
 var titlePatterns = map[Language]*regexp.Regexp{
-	LangChinese: regexp.MustCompile(`^[0-9]{4}｜(?:功能|设计|修复|优化|发布|探索|文档|研究)｜\S`),
-	LangEnglish: regexp.MustCompile(`^[0-9]{4}｜(?:Feature|Design|Fix|Optimize|Release|Explore|Docs|Research)｜\S`),
+	LangChinese: actionPattern(LangChinese),
+	LangEnglish: actionPattern(LangEnglish),
 }
+
+func actionPattern(lang Language) *regexp.Regexp {
+	return regexp.MustCompile(`^[0-9]{4}｜(?:` + strings.Join(types[lang], "|") + `)｜[^\s｜]+ [^\s｜]+$`)
+}
+
+// titleShape is the contract without its vocabulary: any title with this shape
+// carries a title day first, whatever action word it happens to use.
+var titleShape = regexp.MustCompile(`^[0-9]{4}｜[^\s｜]+｜[^\s｜]+ [^\s｜]+$`)
+
+// maxASCIIWord and maxHanWord cap the topic words a person reads at a glance.
+// A word that is neither is an identifier, a filename, or a version and keeps
+// its full length: the cap must never eat the token that names the artifact.
+const (
+	maxASCIIWord = 16
+	maxHanWord   = 6
+)
 
 // accepts reports whether a line satisfies the contract for this language.
 // Auto accepts either vocabulary: which one is right depends on the session,
 // and that judgement was delegated to the model on purpose.
 func accepts(lang Language, line string) bool {
 	if NormalizeLanguage(lang) == LangAuto {
-		return titlePatterns[LangChinese].MatchString(line) || titlePatterns[LangEnglish].MatchString(line)
+		return accepts(LangChinese, line) || accepts(LangEnglish, line)
 	}
-	return titlePatterns[NormalizeLanguage(lang)].MatchString(line)
+	lang = NormalizeLanguage(lang)
+	line = strings.TrimSpace(line)
+	if !titlePatterns[lang].MatchString(line) {
+		return false
+	}
+	topic := strings.Split(line, Separator)[2]
+	// An English title exists to be found by English eyes; a Chinese topic
+	// under an English action is the failure a fixed language prevents.
+	if lang == LangEnglish && hasHan(topic) {
+		return false
+	}
+	for _, word := range strings.Split(topic, " ") {
+		if !wordWithinLimit(word) {
+			return false
+		}
+	}
+	return true
+}
+
+// wordWithinLimit applies the per-word cap: ASCII letters up to
+// maxASCIIWord, Han characters up to maxHanWord, anything else uncapped.
+func wordWithinLimit(word string) bool {
+	ascii, han := true, true
+	n := 0
+	for _, r := range word {
+		n++
+		if r > unicode.MaxASCII || !unicode.IsLetter(r) {
+			ascii = false
+		}
+		if !unicode.Is(unicode.Han, r) {
+			han = false
+		}
+	}
+	switch {
+	case ascii:
+		return n <= maxASCIIWord
+	case han:
+		return n <= maxHanWord
+	}
+	return true
+}
+
+// hasHan reports whether s contains a Han character.
+func hasHan(s string) bool {
+	for _, r := range s {
+		if unicode.Is(unicode.Han, r) {
+			return true
+		}
+	}
+	return false
 }
 
 // Conforms reports whether a title already satisfies the policy, so a caller
@@ -116,8 +203,8 @@ func accepts(lang Language, line string) bool {
 //
 // It is exported because the alternative is every trigger matching the format
 // itself. An extension that carried its own pattern would be a second policy:
-// looser than this one, free to drift, and unable to learn that the eight
-// types are a closed list. another owns the naming, so another answers this.
+// looser than this one, free to drift, and unable to learn that the nine
+// actions are a closed list. another owns the naming, so another answers this.
 func Conforms(lang Language, title string) bool {
 	return accepts(lang, strings.TrimSpace(title))
 }
@@ -178,33 +265,44 @@ func BuildPrompt(req Request, lang Language) string {
 
 	b.WriteString(PromptMarker + "\n\n")
 	b.WriteString("- Reply with exactly one line. No quotes, no markdown, no explanation, no preamble.\n")
-	fmt.Fprintf(&b, "- Format: MMDD%s类型%s主题\n", Separator, Separator)
-	fmt.Fprintf(&b, "- MMDD is fixed to %s. Do not compute, verify, or change it.\n", date)
+	fmt.Fprintf(&b, "- Format: MMDD%sAction%sobject state\n", Separator, Separator)
+	fmt.Fprintf(&b, "- MMDD is fixed to %s and is written first. Do not compute, verify, or change it.\n", date)
 	fmt.Fprintf(&b, "- Use %q (U+FF5C) as the separator, whatever language the title is in.\n", Separator)
-	switch lang {
-	case LangEnglish:
-		fmt.Fprintf(&b, "- 类型 must be exactly one of: %s\n", strings.Join(types[LangEnglish], " "))
-		b.WriteString("- 主题 is a short concrete English topic, at most 6 words, distinct from the project name.\n")
+	// fallback spells a sparse-session title in the contract's own shape, so
+	// the model copies a whole title rather than being told a topic and left
+	// to assemble one, date included.
+	fallback := func(action, object, state string) string {
+		return date + Separator + action + Separator + object + " " + state
+	}
+	fmt.Fprintf(&b, "- Action must be exactly one of: %s. Pick it by the first rule that matches:\n", strings.Join(types[lang], " "))
+	fmt.Fprintf(&b, "  1. Nothing was changed: %s for a question about the outside world; %s for inspecting or diagnosing the user's own system, code, or data.\n", actionName(lang, actAsk), actionName(lang, actCheck))
+	fmt.Fprintf(&b, "  2. The deliverable is prose for people to read (document, report, post, plan, notes): %s.\n", actionName(lang, actDoc))
+	fmt.Fprintf(&b, "  3. The object is a running system, machine, service, account, or configuration: %s if it was broken, otherwise %s.\n", actionName(lang, actFix), actionName(lang, actMaint))
+	fmt.Fprintf(&b, "  4. The object is authored code, a tool, or a page: %s if its shape was decided but not built; %s if it is new; %s if it changes something that exists; %s if it repairs a defect; %s if it was released, merged, or published.\n", actionName(lang, actDesign), actionName(lang, actBuild), actionName(lang, actIterate), actionName(lang, actFix), actionName(lang, actShip))
+	b.WriteString("- After the action write exactly two words separated by one space: object, then state.\n")
+	b.WriteString("- object is one word naming the concrete artifact worked on (file, tool, page, version); use its own name when it has one, never its subject area or the project name.\n")
+	fmt.Fprintf(&b, "- state is one word that tells this session apart from others on the same object. For %s: the symptom. For %s, %s, %s: the part or feature. For %s: what the release carries. For %s: what was maintained. For %s: the subject. For %s, %s: the aspect in question. Never repeat the action.\n", actionName(lang, actFix), actionName(lang, actDesign), actionName(lang, actBuild), actionName(lang, actIterate), actionName(lang, actShip), actionName(lang, actMaint), actionName(lang, actDoc), actionName(lang, actAsk), actionName(lang, actCheck))
+	if lang == LangEnglish {
+		b.WriteString("- Keep proper names, filenames, identifiers, and version numbers exactly as written, capitalization included; each counts as one word. Write every other word in lowercase, at most 12 characters. When one word is not enough, join two words into one (reportshow, freespace); never join more than two.\n")
 		b.WriteString("- Write the title in English even if the session below is in another language.\n")
-	default:
-		fmt.Fprintf(&b, "- 类型 must be exactly one of: %s\n", strings.Join(types[LangChinese], " "))
-		b.WriteString("- 主题 is a short concrete Chinese topic, at most 16 characters, distinct from the project name.\n")
+	} else {
+		b.WriteString("- Keep proper names, filenames, identifiers, and version numbers exactly as written, capitalization included; each counts as one word. Write the other words in Chinese, at most 8 Han characters across both words.\n")
 		b.WriteString("- Write the title in Chinese even if the session below is in another language.\n")
 	}
 	if req.RequireTitle {
 		b.WriteString("- A title is required even for a sparse opening. Do not reply KEEP solely because the opening is short or lacks a concrete task.\n")
 		b.WriteString("- Ground the topic in user-expressed intent. Never invent concrete project work from tasks merely suggested by the assistant.\n")
 		if lang == LangEnglish {
-			b.WriteString("- If user evidence is too sparse to determine a concrete task, use exactly type Explore with neutral topic Conversation Test when the user only tests or checks the connection; otherwise use New Conversation.\n")
+			fmt.Fprintf(&b, "- If user evidence is too sparse to determine a concrete task, use exactly %s when the user only tests or checks the connection; otherwise use %s.\n", fallback(actionName(lang, actAsk), "chat", "test"), fallback(actionName(lang, actAsk), "session", "untitled"))
 		} else {
-			b.WriteString("- If user evidence is too sparse to determine a concrete task, use exactly type 探索 with neutral topic 会话测试 when the user only tests or checks the connection; otherwise use 新会话.\n")
+			fmt.Fprintf(&b, "- If user evidence is too sparse to determine a concrete task, use exactly %s when the user only tests or checks the connection; otherwise use %s.\n", fallback(actionName(lang, actAsk), "会话", "测试"), fallback(actionName(lang, actAsk), "会话", "未命名"))
 		}
 	} else {
-		fmt.Fprintf(&b, "- If the type or the topic cannot be determined from the content below, reply with exactly %s.\n", keepMarker)
+		fmt.Fprintf(&b, "- If the action or the topic cannot be determined from the content below, reply with exactly %s.\n", keepMarker)
 	}
 	if req.Refresh && strings.TrimSpace(req.Title) != "" {
 		b.WriteString("- The session has continued since its current title was written. Name what it is about now, weighting the latest messages.\n")
-		b.WriteString("- If the current title still describes the latest work, repeat its 类型 and 主题 unchanged.\n")
+		b.WriteString("- If the current title still describes the latest work, repeat its action, object, and state unchanged.\n")
 	}
 	b.WriteString("- Do not read files, run commands, or use tools. Answer from the content below only.\n\n")
 

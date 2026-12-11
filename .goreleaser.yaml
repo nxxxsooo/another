@@ -144,11 +144,19 @@ release:
 
     ## Compatibility
 
-    - **OpenCode `/ref`**: the comment field is one even surface again; the
-      focused text area no longer turns a second shade inside its inset. Run
-      `another integrations install --kind recall` after upgrading to refresh
-      the installed OpenCode plugin.
-    - No other behavior changes since 0.33.0.
+    - **Session titles change shape.** Automatic titles are now
+      `MMDD｜Action｜object state`, such as `1210｜Fix｜Go2 403`: one of nine
+      actions (Design, Build, Iterate, Fix, Maint, Ship, Doc, Ask, Check) and
+      exactly two words, so a title stays readable in a narrow sidebar. The
+      earlier eight types and the longer topic are gone, and no setting
+      selects the old shape.
+    - **Existing titles migrate on their own.** A title another wrote in the
+      earlier `MMDD｜Type｜Topic` shape is renamed the next time its session
+      has activity. Titles set by hand, and earlier titles that already fit
+      the new shape, are left alone.
+    - **Refresh the installed adapters** after upgrading with
+      `another integrations install`: the OpenCode plugin carries its own copy
+      of the contract and keeps writing the old shape until it is refreshed.
 
     Coverage gaps are documented per platform: see
     [Linux verification](https://github.com/nxxxsooo/another/blob/main/docs/linux-support.md)

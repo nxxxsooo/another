@@ -159,9 +159,9 @@ func TestOMPTitlePolicySuggestAndMarkLifecycle(t *testing.T) {
 	// 5. After RefreshTurns more user turns, --suggest refreshes without --session-file too.
 	writeOMPSessionFixture(t, agentDir, autoID, project, "0408｜Fix｜Lock check", "user", ts,
 		"fix the lock check", "turn 2", "turn 3", "turn 4")
-	nextSuggestion = "0408｜Feat｜Lock probe & retry"
+	nextSuggestion = "0408｜Fix｜Lock retry"
 	got = runSuggest(autoID, "")
-	if got.Action != "rename" || got.Title != "0408｜Feat｜Lock probe & retry" || got.Turns != 4 || calls != 2 {
+	if got.Action != "rename" || got.Title != "0408｜Fix｜Lock retry" || got.Turns != 4 || calls != 2 {
 		t.Fatalf("refresh suggest = %+v, calls=%d", got, calls)
 	}
 

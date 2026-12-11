@@ -28,7 +28,7 @@ func (a *App) renameCmd() *cobra.Command {
 		Short: "Rename a session in its agent's own title store",
 		Long: "Rename a session in the agent's native title store — the same write Ctrl+R\n" +
 			"performs in the TUI. --title sets the text verbatim; --auto asks the\n" +
-			"configured title agent and applies the MMDD|Type|Topic policy.\n\n" +
+			"configured title agent and applies the MMDD|Action|object state policy.\n\n" +
 			"This is the non-interactive form a SessionEnd hook can call. another keeps\n" +
 			"no private display aliases, so the new name is the one the agent itself\n" +
 			"shows on its next launch.",

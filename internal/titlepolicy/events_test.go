@@ -72,7 +72,7 @@ func TestEventTargetOnlyNamesOnceAndPreservesManualChanges(t *testing.T) {
 		if !r.RequireTitle || r.Refresh || titler.MMDD(r.Date) != "1109" {
 			t.Fatalf("request=%+v", r)
 		}
-		return "1109｜Explore｜Conversation Test", nil
+		return "1109｜Ask｜chat test", nil
 	}
 	for range 2 {
 		if err := onEvent(context.Background(), reg, "target", suggest); err != nil {
@@ -91,7 +91,7 @@ func TestEventTargetOnlyNamesOnceAndPreservesManualChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status.Renamed != 0 || status.LastRenamedAt.IsZero() || status.LastRenamedTitle != "1109｜Explore｜Conversation Test" {
+	if status.Renamed != 0 || status.LastRenamedAt.IsZero() || status.LastRenamedTitle != "1109｜Ask｜chat test" {
 		t.Fatalf("later no-op event hid the rename: %+v", status)
 	}
 }
@@ -108,7 +108,7 @@ func TestEventEligibility(t *testing.T) {
 				s.TitlePolicy.DoubaoEnabledAt = p.conv.CreatedAt.Unix() + 1
 			case "old conforming":
 				s.TitlePolicy.DoubaoEnabledAt = p.conv.CreatedAt.Unix() + 1
-				p.conv.Title = "1109｜Explore｜Manual Title"
+				p.conv.Title = "1109｜Ask｜chat greeting"
 			case "no user":
 				p.conv.Messages = p.conv.Messages[1:]
 			case "unfinished":
@@ -154,7 +154,7 @@ func TestEventFailureCancellationAndManualRace(t *testing.T) {
 				case "manual race":
 					p.conv.Title = "manual"
 				}
-				return "1109｜Explore｜Conversation Test", nil
+				return "1109｜Ask｜chat test", nil
 			})
 			if which == "manual race" {
 				if err != nil {
@@ -197,7 +197,7 @@ func TestEventRefreshKeepsOptionalTitleContract(t *testing.T) {
 			if !r.RequireTitle {
 				t.Fatal("new title is optional")
 			}
-			return "1109｜Explore｜Conversation Test", nil
+			return "1109｜Ask｜chat test", nil
 		}
 		if r.RequireTitle || !r.Refresh {
 			t.Fatalf("refresh request=%+v", r)
@@ -227,7 +227,7 @@ func TestLaterEventRetriesModelFailureAndReadsUpdatedConsent(t *testing.T) {
 		if calls == 1 {
 			return "", errors.New("model failed")
 		}
-		return "1109｜Explore｜Conversation Test", nil
+		return "1109｜Ask｜chat test", nil
 	}
 	if err := onEvent(context.Background(), reg, "target", suggest); err == nil {
 		t.Fatal("failure hidden")

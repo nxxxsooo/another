@@ -132,16 +132,16 @@ print(ASSETS / "tui-preview.svg")
 # Batch review overlay: changed rows as 原名 → 新名, everything else folded
 # into counts. Sample rows mirror the contract format the live batch produces.
 changed = [
-    ("昨晚改了一半的登录页", "0904｜功能｜登录页重构"),
-    ("修一下支付回调超时", "0904｜修复｜支付回调超时"),
-    ("新人 onboarding 文档", "0904｜文档｜新人上手指南"),
-    ("首页加载太慢了", "0904｜优化｜首页加载提速"),
-    ("准备 v2.0 发版", "0904｜发布｜发版前检查"),
+    ("昨晚改了一半的登录页", "0904｜迭代｜登录页 重构"),
+    ("修一下支付回调超时", "0904｜修复｜支付回调 超时"),
+    ("新人 onboarding 文档", "0904｜文档｜上手指南 新人"),
+    ("首页加载太慢了", "0904｜迭代｜首页 加载"),
+    ("准备 v2.0 发版", "0904｜发布｜v2.0 检查"),
 ]
 dim_rows = [
-    ("2m ago", "pi", "0903｜探索｜AI 搜索方案对比"),
-    ("2h ago", "codex", "0903｜设计｜深色模式配色"),
-    ("3h ago", "claude-code", "0903｜文档｜接口契约整理"),
+    ("2m ago", "pi", "0903｜提问｜AI搜索 方案"),
+    ("2h ago", "codex", "0903｜设计｜深色模式 配色"),
+    ("3h ago", "claude-code", "0903｜文档｜接口契约 整理"),
 ]
 batch_svg = []
 for i, (when, agent, title) in enumerate(dim_rows):

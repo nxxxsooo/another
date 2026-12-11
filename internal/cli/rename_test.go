@@ -140,16 +140,16 @@ func TestRenameIfStaleFollowsTheSession(t *testing.T) {
 	}
 
 	// First turn: an untitled session is named, dated by its activity.
-	answers = []string{"0901｜修复｜Stripe重试"}
-	wantContains(t, hook(), "Renamed s to 0901｜修复｜Stripe重试")
+	answers = []string{"0901｜修复｜Stripe 重试"}
+	wantContains(t, hook(), "Renamed s to 0901｜修复｜Stripe 重试")
 
 	// A turn that changed nothing costs nothing.
-	wantContains(t, hook(), `keeps "0901｜修复｜Stripe重试" (fresh)`)
+	wantContains(t, hook(), `keeps "0901｜修复｜Stripe 重试" (fresh)`)
 
 	// Three more turns on the same day: the model is asked, keeps the topic,
 	// and nothing is written — but the turn count restarts from here.
 	talk(3, day(1, 15))
-	answers = []string{"0901｜修复｜Stripe重试"}
+	answers = []string{"0901｜修复｜Stripe 重试"}
 	wantContains(t, hook(), "still fits")
 	if !requests[1].Refresh {
 		t.Fatal("drift check was not asked as a refresh")
@@ -159,15 +159,15 @@ func TestRenameIfStaleFollowsTheSession(t *testing.T) {
 	// The next morning: the date follows the activity even when the topic is kept.
 	talk(1, day(2, 10))
 	answers = []string{""} // what Suggest returns when the model answers KEEP
-	wantContains(t, hook(), "Renamed s to 0902｜修复｜Stripe重试")
+	wantContains(t, hook(), "Renamed s to 0902｜修复｜Stripe 重试")
 	if got := titler.MMDD(requests[2].Date); got != "0902" {
 		t.Fatalf("refresh asked for date %s, want 0902", got)
 	}
 
 	// Three turns later the topic has moved, and the title follows it.
 	talk(3, day(2, 16))
-	answers = []string{"0901｜功能｜动态会话标题"}
-	wantContains(t, hook(), "Renamed s to 0902｜功能｜动态会话标题")
+	answers = []string{"0901｜迭代｜动态 标题"}
+	wantContains(t, hook(), "Renamed s to 0902｜迭代｜动态 标题")
 
 	// A person renames it. No amount of activity replaces that.
 	mustRun(t, app, "rename", "s", "--from", "alpha", "--title", "my own name")
@@ -218,7 +218,7 @@ func TestRenameIfStaleNamesAnUnnamedPiSession(t *testing.T) {
 	old := suggestRetrying
 	suggestRetrying = func(context.Context, titler.Config, titler.Request) (string, error) {
 		calls++
-		return "0901｜修复｜Stripe重试", nil
+		return "0901｜修复｜Stripe 重试", nil
 	}
 	t.Cleanup(func() { suggestRetrying = old })
 
@@ -226,7 +226,7 @@ func TestRenameIfStaleNamesAnUnnamedPiSession(t *testing.T) {
 		t.Helper()
 		return mustRun(t, app, "rename", res.SessionID, "--from", "pi", "--auto", "--if-stale", "--allow-current", "--refresh")
 	}
-	wantContains(t, hook(), "Renamed "+res.SessionID+" to ", "｜修复｜Stripe重试")
+	wantContains(t, hook(), "Renamed "+res.SessionID+" to ", "0901｜修复｜Stripe 重试")
 
 	ref := provider.SessionRef{ID: res.SessionID, StoragePath: res.StoragePath}
 	if err := p.RenameSession(context.Background(), ref, "my own name"); err != nil {
@@ -264,7 +264,7 @@ func TestRenameIfStaleDefersAnOptionalFirstTitle(t *testing.T) {
 				if calls == 2 {
 					return "", errors.New("title command failed")
 				}
-				return "1111｜Fix｜Webhook Retries", nil
+				return "1111｜Fix｜Webhook retries", nil
 			}
 			t.Cleanup(func() { suggestRetrying = old })
 			hook := func() string {
@@ -287,7 +287,7 @@ func TestRenameIfStaleDefersAnOptionalFirstTitle(t *testing.T) {
 			conv.Messages = append(conv.Messages, model.Message{Role: model.RoleUser, Content: "fix webhook retries"})
 			conv.UpdatedAt = at.Add(time.Minute)
 			p.save(t, conv)
-			wantContains(t, hook(), "Renamed s to 1111｜Fix｜Webhook Retries")
+			wantContains(t, hook(), "Renamed s to 1111｜Fix｜Webhook retries")
 			if calls != 3 || titlemark.Open().Load(id, "s") == nil {
 				t.Fatal("later turn did not retry and record the successful title")
 			}
