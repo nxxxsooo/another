@@ -13,12 +13,14 @@ type Mounted = NonNullable<ReturnType<Ctx["sessions"]["current"]>>
 type Screen = NonNullable<ReturnType<Ctx["screen"]["current"]>>
 
 const limit = 200
+// x-large tops out at 880×680; the picker takes most of the window instead.
 const css = `
+[data-component=dialog-v2][data-size=x-large]:has(.another-ref) [data-slot=dialog-container] { --dialog-height: min(calc(100vh - 64px), 960px); width: min(calc(100vw - 64px), 1280px); }
 .another-ref { display: flex; flex-direction: column; gap: 8px; min-height: 0; height: 100%; }
 .another-ref-bar { display: flex; align-items: center; gap: 8px; }
 .another-ref-bar > :first-child { flex: 1; min-width: 0; }
 .another-ref-query { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--v2-text-text-muted); }
-.another-ref-list { flex: 1; min-height: 240px; max-height: 420px; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; }
+.another-ref-list { flex: 1; min-height: 240px; height: calc(var(--dialog-height, 680px) - 190px); overflow-y: auto; display: flex; flex-direction: column; gap: 1px; }
 .another-ref-row { display: flex; align-items: center; gap: 10px; height: 34px; padding-inline: 8px; border-radius: 6px; cursor: default; font-size: 13px; line-height: var(--line-height-compact); scroll-margin-block: 8px; }
 .another-ref-row[data-active] { background: var(--v2-overlay-simple-overlay-hover); }
 .another-ref-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; background: transparent; }
@@ -26,7 +28,7 @@ const css = `
 .another-ref-provider { flex-shrink: 0; width: 68px; color: var(--v2-text-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .another-ref-title { flex: 1; min-width: 0; color: var(--v2-text-text-base); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 440; }
 .another-ref-dir, .another-ref-time { flex-shrink: 0; color: var(--v2-text-text-muted); white-space: nowrap; }
-.another-ref-dir { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.another-ref-dir { max-width: 320px; overflow: hidden; text-overflow: ellipsis; }
 .another-ref-time { width: 72px; text-align: end; }
 .another-ref-watch { flex-shrink: 0; width: 28px; display: flex; justify-content: center; }
 .another-ref-empty { flex: 1; display: grid; place-items: center; min-height: 160px; color: var(--v2-text-text-muted); font-size: 13px; }
