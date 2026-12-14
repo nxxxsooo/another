@@ -2,14 +2,14 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import type { Plugin } from "@opencode/plugin"
 import type { OpenCodeEvent } from "@opencode/client"
-import serverPlugin, { setupWatchServer, WatchService } from "./server.ts"
+import serverPlugin, { setupRefServer, setupServer, setupWatchServer, WatchService } from "./server.ts"
 import indexPlugin from "./index.ts"
 import { watchRPC } from "./watch.ts"
 
 test("both conventional server entrypoints expose one default definition", () => {
   assert.equal(serverPlugin, indexPlugin)
   assert.equal(serverPlugin.id, "another.sessions")
-  assert.equal(serverPlugin.setup, setupWatchServer)
+  assert.equal(serverPlugin.setup, setupServer)
 })
 
 test("RPC uses supported primitive input schemas; native ID validation is at the handler boundary", () => {
@@ -179,4 +179,52 @@ test("location RPC registrations share one service and event subscriber; standal
     const privateServer = new WatchService(f.context, "different-server-groups")
     assert.deepEqual((await privateServer.status()).groups, {})
   } finally { await first(); await second(); await replacement?.() }
+})
+
+test("ref RPC runs the CLI in the conversation directory and rejects non-directories", async () => {
+  const { mkdtemp, rm, writeFile } = await import("node:fs/promises")
+  const { tmpdir } = await import("node:os")
+  const { join } = await import("node:path")
+  const directory = await mkdtemp(join(tmpdir(), "another-ref-"))
+  try {
+    const calls: { args: string[]; cwd: string }[] = []
+    let handlers: any, disposed = false
+    const run = async (args: string[], cwd: string) => {
+      calls.push({ args, cwd })
+      if (args[0] === "search") return JSON.stringify({ results: [{ session: { id: "b", provider: "codex", title: "B", updated_at: "2026-01-01T00:00:00Z" } }] })
+      if (args[0] === "list") return JSON.stringify([
+        { id: "a", provider: "pi", title: "A", project_path: directory, updated_at: "2026-01-01T00:00:00Z" },
+        { id: "c", provider: "opencode", updated_at: "2026-02-01T00:00:00Z" },
+      ])
+      return "# context"
+    }
+    const stop = await setupRefServer({ rpc: { async register(definition: any, implementation: any) {
+      assert.equal(definition.id, "another.sessions.ref"); handlers = implementation
+      return { dispose: async () => { disposed = true } }
+    } } } as any, run)
+    const call = { signal: new AbortController().signal, error: (type: string, message: string, data: unknown) => ({ failure: type, message, data }) }
+    const listed = await handlers.list({ directory, all: true, query: "" }, call)
+    assert.deepEqual(listed.sessions.map((s: any) => s.id), ["c", "a"])
+    assert.equal(listed.sessions[0].title, "")
+    const found = await handlers.list({ directory, all: false, query: " needle " }, call)
+    assert.deepEqual(found.sessions.map((s: any) => s.id), ["b"])
+    assert.deepEqual(await handlers.context({ directory, all: true, id: "a", provider: "pi" }, call), { text: "# context" })
+    assert.deepEqual(calls, [
+      { args: ["list", "--json", "--cached", "--all"], cwd: directory },
+      { args: ["search", "--json", "--cached", "--no-wait", "--", "needle"], cwd: directory },
+      { args: ["context", "a", "--provider", "pi", "--cached", "--all"], cwd: directory },
+    ])
+    const file = join(directory, "file.txt")
+    await writeFile(file, "")
+    // Failures are declared RPC errors so the GUI can show the real message.
+    assert.deepEqual(await handlers.list({ directory: file, all: false, query: "" }, call), { failure: "failed", message: `Not a directory: ${file}`, data: null })
+    assert.deepEqual(await handlers.list({ directory: "relative", all: false, query: "" }, call), { failure: "failed", message: "Not a directory: relative", data: null })
+    assert.match((await handlers.context({ directory: join(directory, "missing"), all: false, id: "a", provider: "pi" }, call)).message, /Not a directory/)
+    assert.equal(calls.length, 3)
+    const broken = await setupRefServer({ rpc: { async register(_definition: any, implementation: any) { handlers = implementation; return { dispose: async () => {} } } } } as any, async () => "not json")
+    assert.equal((await handlers.list({ directory, all: false, query: "" }, call)).failure, "failed")
+    await broken()
+    await stop()
+    assert.equal(disposed, true)
+  } finally { await rm(directory, { recursive: true, force: true }) }
 })

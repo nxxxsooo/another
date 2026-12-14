@@ -24,7 +24,7 @@ func sessionsFiles() map[string][]byte {
 		executable = path
 	}
 	encoded, _ := json.Marshal(executable)
-	revision, _ := json.Marshal(plugin.Hash([]byte(string(files["server.ts"]) + string(files["watch.ts"]))))
+	revision, _ := json.Marshal(plugin.Hash([]byte(string(files["server.ts"]) + string(files["watch.ts"]) + string(files["ref.ts"]) + string(files["cli.ts"]))))
 	files["runtime.ts"] = []byte("// Installed by another.\nexport const executable = " + string(encoded) + "\nexport const serverRevision = " + string(revision) + "\n")
 	return files
 }

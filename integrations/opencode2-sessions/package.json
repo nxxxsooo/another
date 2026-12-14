@@ -4,14 +4,17 @@
   "type": "module",
   "scripts": {
     "test": "node --test --experimental-strip-types src/*.test.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.gui.json",
+    "build:gui": "vite build"
   },
   "devDependencies": {
-    "@opencode/plugin": "2.2.5",
+    "@opencode/plugin": "2.5.1",
     "@opentui/core": "0.8.0",
     "@opentui/solid": "0.8.0",
-    "solid-js": "1.9.17",
     "@types/node": "^24.0.0",
-    "typescript": "^5.8.0"
+    "solid-js": "1.9.17",
+    "typescript": "^5.8.0",
+    "vite": "^7.3.8",
+    "vite-plugin-solid": "^2.11.17"
   }
 }

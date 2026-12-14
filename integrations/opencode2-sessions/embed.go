@@ -1,4 +1,5 @@
-// Package opencode2sessions embeds the tested /ref TUI plugin.
+// Package opencode2sessions embeds the tested /ref plugin: server, TUI and
+// the prebuilt OpenCode Desktop GUI bundle.
 package opencode2sessions
 
 import (
@@ -32,11 +33,23 @@ var serverTS []byte
 //go:embed src/watch.ts
 var watchTS []byte
 
+//go:embed src/labels.ts
+var labelsTS []byte
+
+//go:embed src/ref.ts
+var refTS []byte
+
+//go:embed src/cli.ts
+var cliTS []byte
+
+//go:embed dist/gui-experimental.cjs
+var guiCJS []byte
+
 //go:embed src/package.json
 var packageJSON []byte
 
 func Files() map[string][]byte {
-	return map[string][]byte{"package.json": packageJSON, "index.ts": indexTS, "tui.ts": tuiTS, "command.ts": commandTS, "comment.tsx": commentTSX, "format.ts": formatTS, "server.ts": serverTS, "watch.ts": watchTS}
+	return map[string][]byte{"package.json": packageJSON, "index.ts": indexTS, "tui.ts": tuiTS, "command.ts": commandTS, "comment.tsx": commentTSX, "format.ts": formatTS, "server.ts": serverTS, "watch.ts": watchTS, "labels.ts": labelsTS, "ref.ts": refTS, "cli.ts": cliTS, "gui-experimental.cjs": guiCJS}
 }
 func Names() []string {
 	names := []string{}
