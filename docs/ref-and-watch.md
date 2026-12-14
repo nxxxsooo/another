@@ -125,6 +125,28 @@ absence cannot identify idle sessions or provide working → idle transitions;
 TUIs sharing a tab list can also report the same session. Watching uses native
 OpenCode events instead. The pre-existing Herdr **H** navigation action is unchanged.
 
+## OpenCode Desktop
+
+The same plugin ships a `./gui-experimental` part (`src/gui.tsx`, built into the
+committed `dist/gui-experimental.cjs` and installed as `gui-experimental.cjs`).
+Desktop loads it from the installed plugin directory; the web UI does not load
+plugin GUIs.
+
+- Windows cannot spawn processes, so the server part registers
+  `another.sessions.ref` (`list`, `context`) and runs the same CLI arguments in
+  the conversation's directory. Failures are declared RPC errors so the GUI shows
+  the CLI's message. Watching reuses `another.sessions.watch`.
+- The picker is a custom `x-large` dialog: a filter field (title, directory,
+  provider), **Search messages** / ⌘Enter for full-text search, scope and
+  provider selects, `●` from the client's session status, and an eye button per
+  OpenCode row for watch/unwatch (cross-project watching confirms first).
+- A pick is attached to the composer as a quote (`source.subject` names the
+  conversation and its `another context` command) and its comment editor opens.
+  Nothing is sent; the user sends it with their own message. This replaces the
+  TUI's comment/send dialog in Desktop.
+- `/ref` needs a routed conversation. Desktop drafts expose no composer or
+  location to plugins, so a draft shows a notice instead of creating a session.
+
 ## Integration and installation
 
 - Integration: `opencode2-sessions`; plugin ID: `another.sessions`.

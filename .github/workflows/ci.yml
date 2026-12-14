@@ -30,6 +30,9 @@ jobs:
         working-directory: integrations/opencode2-sessions
       - run: npm run typecheck
         working-directory: integrations/opencode2-sessions
+      - run: npm run build:gui
+        working-directory: integrations/opencode2-sessions
+      - run: git diff --exit-code -- integrations/opencode2-sessions/dist
       - run: bash -n scripts/*.sh
       - run: go test ./...
       - run: go test -race ./...
@@ -64,6 +67,9 @@ jobs:
         working-directory: integrations/opencode2-sessions
       - run: npm run typecheck
         working-directory: integrations/opencode2-sessions
+      - run: npm run build:gui
+        working-directory: integrations/opencode2-sessions
+      - run: git diff --exit-code -- integrations/opencode2-sessions/dist
       - run: go build ./...
       - run: go vet ./...
       - run: go test ./...

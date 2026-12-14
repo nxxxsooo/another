@@ -37,6 +37,12 @@ func TestOpenCodeSessionsInstallStates(t *testing.T) {
 	if err != nil || len(runtime) == 0 {
 		t.Fatalf("runtime=%q err=%v", runtime, err)
 	}
+	// Without a package name, OpenCode Desktop loads the GUI bundle from the root.
+	for _, name := range []string{"gui-experimental.cjs", "ref.ts", "cli.ts", "labels.ts"} {
+		if data, err := os.ReadFile(filepath.Join(status.Dir, name)); err != nil || len(data) == 0 {
+			t.Fatalf("%s=%d bytes err=%v", name, len(data), err)
+		}
+	}
 	if err := os.WriteFile(filepath.Join(status.Dir, "command.ts"), []byte("local changes"), 0o644); err != nil {
 		t.Fatal(err)
 	}

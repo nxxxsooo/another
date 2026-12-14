@@ -1,7 +1,8 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import type { Context } from "@opencode/plugin/tui/context"
-import { createSessionsCommand, parseReferenceInput, providerFilterKey, setupSessions } from "./command.ts"
+import { createSessionsCommand, providerFilterKey, setupSessions } from "./command.ts"
+import { parseReferenceInput } from "./ref.ts"
 import { parseStatus, watchCard } from "./watch.ts"
 
 function fixture() {

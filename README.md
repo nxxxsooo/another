@@ -215,6 +215,8 @@ OpenCode 原生斜杠补全中，裸 `/ref` 的第一次 Enter 接受命令补�
 
 OpenCode 的引用集成还会安装 another 的 **`/ref` 菜单**：`Enter` 选中会话，进入一个可选多行备注／发送框；Enter 发送，Shift+Enter 换行，Esc 取消，不再另弹确认。`Alt+P` 轮换 provider，`Ctrl+A` 切换当前项目与全部项目；`/ref <keywords>` 全文搜索，`/ref --all [keywords]` 从全部项目开始。当前会话不列入选择器。新对话中的引用等待你的第一条消息，已有对话则继续执行。`●` 由 OpenCode 自己的状态标记正在执行的会话；`Ctrl+W` 盯住或取消盯住 OpenCode 会话，空闲或忙碌都可以，`盯` 表示由当前对话监督的成员。同一共享服务器上的任意 OpenCode 会话均可被盯，其他 agent 的会话只可引用；跨项目盯会话先确认。服务器插件把组保存在该服务器实例的插件存储中，TUI／插件重载后仍保留；成员从忙碌转为空闲、等待权限／问题回答或出错时，监督会话收到排队的汇报卡片，不作为用户指令，并通过 `another context <id> --provider opencode --all` 读取成员内容。已删除的监督者和成员自动清理。盯会话不依赖 Herdr 或打开的终端；standalone OpenCode 服务器的组和事件相互独立。完整按键与交付语义见[引用与盯会话设计](docs/ref-and-watch.md)。
 
+OpenCode 桌面版里同样有 `/ref`：弹出可搜索的会话列表，可切换当前项目／全部项目、按 provider 筛选，`●` 标出正在执行的会话，眼睛按钮盯住或取消盯住 OpenCode 会话。在过滤框里按 Enter 引用高亮的会话，⌘Enter 或「Search messages」做全文搜索。选中后，会话内容作为引用卡片附在输入框上方并打开备注框，不会自动发送，你写好自己的话后一起发出。桌面版的 `/ref` 只能在已有对话里用。
+
 如果你在不同目录继续被引用的工作，recall skill 会把当前 OpenCode 会话移到摘录中原始的 `Project:` 目录，并先读取该目录的 `AGENTS.md`。其他 agent 会请你先 `cd` 到那里再重新启动。如果不确定你是要继续工作还是仅作参考，会先询问。
 
 MCP 服务器只看启动时所在的项目——仓库及其 worktree，或该目录及其下级——其他项目的会话一律当作不存在。它只读，不提供工具；盯会话不会扩大 MCP 的读取范围。Claude Code 通过它自己的 `claude mcp add --scope user` 注册；OpenCode 和 Qwen Code 的配置文件里只加一项，注释、顺序和格式都不动，`another integrations remove --kind recall` 会原样撤掉。你引用的内容会发给该 agent 使用的模型。

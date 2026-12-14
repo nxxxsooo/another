@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { commentHeader, commentLayout, commentLineCount, directoryTail, providerName, scopeDirectory, sessionOption, textWidth, truncate } from "./format.ts"
+import { commentHeader, commentLayout, commentLineCount, scopeDirectory, sessionOption } from "./format.ts"
+import { directoryTail, providerName, textWidth, truncate } from "./labels.ts"
 
 test("directory tails retain three segments, handle native Windows separators, and cap CJK cells", () => {
   assert.equal(directoryTail("/Users/person/Documents/sync/GitHub/another"), "sync/GitHub/another")

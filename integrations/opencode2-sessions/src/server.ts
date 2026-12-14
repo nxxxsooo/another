@@ -3,6 +3,10 @@ import type { OpenCodeEvent } from "@opencode/client"
 import { setTimeout } from "node:timers/promises"
 import { watchCard, watchRPC, type Groups, type WatchStatus } from "./watch.ts"
 import { serverRevision } from "./runtime.ts"
+import { stat } from "node:fs/promises"
+import { isAbsolute } from "node:path"
+import { runAnother, type Run } from "./cli.ts"
+import { contextArgs, listArgs, parseSessions, refRPC } from "./ref.ts"
 
 type Context = Plugin.Context
 type Host = Pick<Context, "session" | "storage">
@@ -196,5 +200,36 @@ export async function setupWatchServer(ctx: Context, revision = serverRevision) 
   return async () => { await registration.dispose(); release() }
 }
 
+async function workingDirectory(directory: string) {
+  if (!isAbsolute(directory) || !(await stat(directory).catch(() => undefined))?.isDirectory()) throw new Error(`Not a directory: ${directory}`)
+  return directory
+}
+
+// The GUI's reference picker reads the index through these methods. The CLI
+// runs in the conversation's directory, so "this project" means the same as in the TUI.
+export async function setupRefServer(ctx: Pick<Context, "rpc">, run: Run = runAnother) {
+  const message = (error: unknown) => error instanceof Error ? error.message : String(error)
+  const registration = await ctx.rpc.register(refRPC, {
+    list: async (input, call) => {
+      const { directory, all, query } = input as { directory: string; all: boolean; query: string }
+      try { return { sessions: parseSessions(await run(listArgs(all, query.trim()), await workingDirectory(directory)), !!query.trim()) } }
+      catch (error) { return call.error("failed", message(error), null) }
+    },
+    context: async (input, call) => {
+      const { directory, all, id, provider } = input as { directory: string; all: boolean; id: string; provider: string }
+      try { return { text: await run(contextArgs({ id, provider }, all), await workingDirectory(directory)) } }
+      catch (error) { return call.error("failed", message(error), null) }
+    },
+  })
+  return () => registration.dispose()
+}
+
+export async function setupServer(ctx: Context) {
+  const stopWatch = await setupWatchServer(ctx)
+  let stopRef
+  try { stopRef = await setupRefServer(ctx) } catch (error) { await stopWatch(); throw error }
+  return async () => { await stopRef(); await stopWatch() }
+}
+
 // OpenCode's conventional directory loader prefers server.ts to index.ts.
-export default Plugin.define({ id: "another.sessions", setup: setupWatchServer })
+export default Plugin.define({ id: "another.sessions", setup: setupServer })
