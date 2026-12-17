@@ -277,9 +277,10 @@ OpenCode Desktop has `/ref` too: a searchable list with a this-project/all-proje
 scope, a provider filter, `●` for running sessions, and an eye button that
 watches or unwatches an OpenCode session. Enter in the filter quotes the
 highlighted session; ⌘Enter or **Search messages** runs a full-text search. The
-pick is attached above the composer as a quote with its comment editor open;
+pick is attached above the composer as a quote and the composer takes focus;
 nothing is sent until you send your own message. In Desktop, `/ref` needs an
-existing conversation.
+existing conversation, and Desktop asks you to enable the another sessions plugin
+the first time it loads.
 
 When you continue recalled work from a different directory, the recall skill
 moves the current OpenCode session to the excerpt's original `Project:` directory
