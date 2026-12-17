@@ -1,5 +1,5 @@
-// Package opencode2sessions embeds the tested /ref plugin: server, TUI and
-// the prebuilt OpenCode Desktop GUI bundle.
+// Package opencode2sessions embeds the tested /ref plugin: server, TUI and the
+// OpenCode Desktop GUI (a plugin.toml manifest with CommonJS source).
 package opencode2sessions
 
 import (
@@ -42,15 +42,26 @@ var refTS []byte
 //go:embed src/cli.ts
 var cliTS []byte
 
-//go:embed dist/gui-experimental.cjs
-var guiCJS []byte
+//go:embed gui/plugin.toml
+var guiManifest []byte
+
+//go:embed gui/init.js
+var guiInit []byte
+
+//go:embed gui/lib.js
+var guiLib []byte
 
 //go:embed src/package.json
 var packageJSON []byte
 
 func Files() map[string][]byte {
-	return map[string][]byte{"package.json": packageJSON, "index.ts": indexTS, "tui.ts": tuiTS, "command.ts": commandTS, "comment.tsx": commentTSX, "format.ts": formatTS, "server.ts": serverTS, "watch.ts": watchTS, "labels.ts": labelsTS, "ref.ts": refTS, "cli.ts": cliTS, "gui-experimental.cjs": guiCJS}
+	return map[string][]byte{"package.json": packageJSON, "index.ts": indexTS, "tui.ts": tuiTS, "command.ts": commandTS, "comment.tsx": commentTSX, "format.ts": formatTS, "server.ts": serverTS, "watch.ts": watchTS, "labels.ts": labelsTS, "ref.ts": refTS, "cli.ts": cliTS, "plugin.toml": guiManifest, "init.js": guiInit, "lib.js": guiLib}
 }
+
+// Retired lists files earlier releases installed and this one no longer ships.
+// The installer removes them and still treats a directory holding them as its own.
+func Retired() []string { return []string{"gui-experimental.cjs"} }
+
 func Names() []string {
 	names := []string{}
 	for name := range Files() {

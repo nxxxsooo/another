@@ -47,6 +47,12 @@ func installBundle(status Status, b bundle, version, language string, force bool
 			return fmt.Errorf("write %s: %w", util.TildePath(path), err)
 		}
 	}
+	for _, name := range b.Retired {
+		path := filepath.Join(status.Dir, name)
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("remove %s: %w", util.TildePath(path), err)
+		}
+	}
 	saved := manifest{
 		Integration: b.Integration,
 		Plugin:      b.Plugin,
@@ -80,7 +86,7 @@ func removeBundle(status Status, b bundle, force bool) error {
 	if status.State.Blocked() && !force {
 		return fmt.Errorf("%s holds files another did not write; remove it by hand or rerun with --force", util.TildePath(status.Dir))
 	}
-	for _, name := range append(b.Names(), manifestName) {
+	for _, name := range append(append(b.Names(), b.Retired...), manifestName) {
 		path := filepath.Join(status.Dir, name)
 		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 			return fmt.Errorf("remove %s: %w", util.TildePath(path), err)
@@ -120,7 +126,7 @@ func bundleStatus(configDir, dir string, b bundle) Status {
 	}
 	status.Language, status.Version = saved.Language, saved.Version
 	switch {
-	case !sameHashes(installed, saved.Files):
+	case !sameHashes(installed, recordedFiles(saved.Files, installed, b)):
 		status.State = StateModified
 	case current:
 		status.State = StateCurrent

@@ -1,0 +1,279 @@
+// OpenCode Desktop entry for /ref. The window half has no Node built-ins, so
+// the another CLI runs in the server part (ref.ts) and watching reuses its
+// watch RPC; both are called through Server.RpcAsync.
+const plugin = require("@opencode/plugin")
+const ui = require("@opencode/ui")
+const lib = require("./lib")
+
+const REF = "another.sessions.ref"
+const WATCH = "another.sessions.watch"
+const DIALOG = "ref"
+const ROW = 34
+const LIMIT = 200
+const FRESH = 30_000
+
+module.exports = plugin.defineWindow((ctx) => {
+  const { Server, Sessions, Composer, Dialog, Toast, App } = ctx.services
+  const changed = ctx.CreateSignal()
+  const filter = ctx.CreateEditor()
+  const modifier = App.Platform === "macos" ? "⌘" : "Ctrl+"
+  const cache = new Map()
+
+  let rev = 0
+  let st = fresh()
+  let listed = { key: "", visible: [], providers: [] }
+
+  function fresh(session, initial) {
+    return {
+      open: false, session, directory: session?.directory ?? "", serverId: session?.serverId,
+      all: initial?.all ?? false, query: initial?.query ?? "", provider: "all",
+      sessions: [], loading: true, failure: undefined, listRev: 0,
+      highlight: 0, scrollTo: 0, live: undefined, working: undefined, confirm: undefined, generation: 0,
+    }
+  }
+  function touch() { rev++; changed.Fire() }
+  const message = (error) => error instanceof Error ? error.message : String(error)
+  const notice = (title, error = false) => Toast.Show({ title, variant: error ? "error" : "default" })
+
+  function failure(res) {
+    const body = res.json
+    const detail = body && typeof body === "object" ? body.message ?? body.error?.message ?? body.error : undefined
+    return typeof detail === "string" && detail ? detail : res.error || res.text || `RPC call failed (${res.status})`
+  }
+  async function call(rpc, method, input) {
+    const res = await Server.RpcAsync(rpc, method, input, { server: st.serverId, directory: st.directory })
+    if (!res.ok) throw new Error(failure(res))
+    return res.json
+  }
+
+  function load(all, query) {
+    const key = JSON.stringify([st.serverId, st.directory, all, query])
+    const cached = cache.get(key)
+    if (cached && Date.now() - cached.at < FRESH) return cached.value
+    if (cache.size >= 32) cache.delete(cache.keys().next().value)
+    const value = call(REF, "list", { directory: st.directory, all, query }).then((result) => lib.checkSessions(result.sessions))
+    cache.set(key, { at: Date.now(), value })
+    value.catch(() => { if (cache.get(key)?.value === value) cache.delete(key) })
+    return value
+  }
+
+  function refresh() {
+    const mine = ++st.generation
+    st.loading = true; st.failure = undefined; touch()
+    load(st.all, st.query).then((list) => {
+      if (mine !== st.generation) return
+      st.sessions = list; st.listRev++; st.highlight = 0; st.scrollTo = 0; st.loading = false
+      if (st.provider !== "all" && !lib.providersOf(list, st.session.id).includes(st.provider)) st.provider = "all"
+      touch()
+    }, (error) => {
+      if (mine !== st.generation) return
+      st.sessions = []; st.listRev++; st.failure = message(error); st.loading = false; touch()
+    })
+  }
+
+  function derive() {
+    const text = filter.Text()
+    const key = `${st.listRev}|${text}|${st.provider}`
+    if (listed.key !== key) {
+      const supervisor = st.session.id
+      listed = {
+        key,
+        providers: lib.providersOf(st.sessions, supervisor),
+        visible: lib.visibleSessions(st.sessions, { supervisor, provider: st.provider === "all" ? undefined : st.provider, filter: text }),
+      }
+    }
+    return listed
+  }
+
+  const isWatched = (s) => s.provider === "opencode" && !!st.live?.groups[st.session.id]?.includes(s.id)
+  const isBusy = (s) => s.provider === "opencode" && !!Sessions.Get(s.id, st.serverId)?.busy
+
+  async function setWatch(s, removing) {
+    st.working = `watch:${lib.sessionKey(s)}`; touch()
+    try {
+      st.live = lib.parseStatus(await call(WATCH, removing ? "rm" : "add", { supervisor: st.session.id, member: s.id }))
+    } catch (error) {
+      Toast.Show({ title: "Watch failed", description: message(error), variant: "error" })
+    } finally { st.working = undefined; touch() }
+  }
+
+  async function toggleWatch(s) {
+    if (!st.live || st.working || st.confirm) return
+    const removing = isWatched(s)
+    try {
+      if (st.all && !removing && !(await load(false, "")).some((x) => lib.sessionKey(x) === lib.sessionKey(s))) {
+        st.confirm = s; touch()
+        return
+      }
+    } catch (error) {
+      Toast.Show({ title: "Watch failed", description: message(error), variant: "error" })
+      return
+    }
+    await setWatch(s, removing)
+  }
+
+  async function choose(s) {
+    if (!s || st.working || st.confirm) return
+    st.working = lib.sessionKey(s); touch()
+    try {
+      const { text } = await call(REF, "context", { directory: st.directory, all: st.all, id: s.id, provider: s.provider })
+      if (Sessions.Routed()?.id !== st.session.id) throw new Error("The conversation changed; open /ref again.")
+      close()
+      Composer.AttachQuote({ ...lib.referenceQuote(s, text), focus: true })
+    } catch (error) {
+      Toast.Show({ title: "Reference failed", description: message(error), variant: "error" })
+    } finally { st.working = undefined; if (st.open) touch() }
+  }
+
+  function close() { st.open = false; Dialog.Close() }
+
+  function searchMessages() {
+    const text = filter.Text().trim()
+    if (!text) return
+    filter.SetText("")
+    st.query = text; refresh()
+  }
+
+  function move(delta) {
+    const count = Math.min(derive().visible.length, LIMIT)
+    if (!count) return
+    st.highlight = Math.max(0, Math.min(count - 1, st.highlight + delta)); st.scrollTo = st.highlight; touch()
+  }
+
+  filter.Changed.Connect(() => {
+    if (!st.open) return
+    st.highlight = 0; st.scrollTo = 0; touch()
+  })
+  filter.KeyPressed.Connect((key) => {
+    if (!st.open) return
+    if (key === "ArrowDown") move(1)
+    else if (key === "ArrowUp") move(-1)
+  })
+  Sessions.Changed.Connect((session) => {
+    if (st.open && st.sessions.some((s) => s.provider === "opencode" && s.id === session.id)) touch()
+  })
+
+  function open(input) {
+    if (st.open) return
+    const session = Sessions.Routed()
+    if (!session || !Composer.Active()) return notice("Open a conversation first, then use /ref.")
+    if (!Composer.Quotable()) return notice("This conversation cannot take a reference right now.")
+    let initial
+    try { initial = lib.parseReferenceInput(input ?? "") } catch (error) { return notice(message(error), true) }
+    st = fresh(session, initial)
+    st.open = true
+    filter.SetText("")
+    Dialog.Open(DIALOG)
+    refresh()
+    call(WATCH, "status", {}).then((value) => { st.live = lib.parseStatus(value); touch() }, (error) => {
+      if (st.open) Toast.Show({ title: "Watch status unavailable", description: message(error), variant: "error" })
+    })
+  }
+
+  function listRow(s, index) {
+    const key = lib.sessionKey(s)
+    const busy = isBusy(s), watched = isWatched(s)
+    const dir = lib.rowDirectory(s.project_path, st.directory, st.all)
+    const cells = [
+      ui.box(busy ? { w: 6, h: 6, radius: 3, fill: "accent", help: "Running" } : { w: 6, h: 6, radius: 3 }),
+      ui.text(lib.providerName(s.provider), { w: 68, color: "text-weak", truncate: true }),
+      ui.text(s.title || s.id, { grow: 1, shrink: true, color: "text-base", truncate: true }),
+    ]
+    if (dir) cells.push(ui.text(dir, { maxW: 320, color: "text-weak", truncate: true }))
+    cells.push(st.working === key
+      ? ui.row({ w: 72, justify: "end" }, [ui.loader({ size: 14 })])
+      : ui.text(lib.ago(s.updated_at, Date.now()), { w: 72, color: "text-weak", textAlign: "end", noWrap: true }))
+    cells.push(ui.row({ w: 28, justify: "center" }, s.provider === "opencode" && st.live ? [ui.iconButton({
+      icon: "outline-eye", size: "small", pressed: watched, label: watched ? "Stop watching" : "Watch",
+      help: watched ? "Stop watching" : "Watch: report its turn ends here", disabled: !!st.working,
+      onPress: () => { void toggleWatch(s) },
+    })] : []))
+    /** @type {UiOptionProps} */
+    const props = {
+      key, direction: "row", h: ROW, px: 8, gap: 10, align: "center", radius: 6, hover: "surface-hover", selected: st.highlight === index,
+      onHover: (event) => { if (event.entered && st.highlight !== index) { st.highlight = index; touch() } },
+      onPress: () => { void choose(s) },
+    }
+    if (s.project_path) props.help = s.project_path
+    return ui.option(props, cells)
+  }
+
+  function listBody(shown, total) {
+    if (st.loading) return ui.row({ grow: 1, center: true }, [ui.loader({ size: 20 })])
+    if (st.failure) return ui.box({ grow: 1, center: true }, [ui.text(st.failure, { color: "text-weak" })])
+    if (!shown.length) return ui.box({ grow: 1, center: true }, [ui.text(`No conversations${filter.Text() || st.query ? " match" : ""}.`, { color: "text-weak" })])
+    const list = ui.virtualList({
+      grow: 1, minH: 0, count: shown.length, estimatedRowHeight: ROW, gap: 1, version: `${rev}`,
+      scrollToIndex: st.scrollTo, rowKey: (i) => lib.sessionKey(shown[i]), renderRow: (i) => listRow(shown[i], i),
+    })
+    return total > LIMIT
+      ? ui.col({ grow: 1, minH: 0, gap: 4 }, [list, ui.text(`Showing ${LIMIT} of ${total}; refine the filter.`, { color: "text-weak", textAlign: "center" })])
+      : list
+  }
+
+  function confirmBody() {
+    const s = st.confirm
+    return ui.col({ grow: 1, center: true, gap: 12 }, [
+      ui.text("Watch another project?", { size: 15, color: "text-strong" }),
+      ui.text(`Send watch reports about ${s.title || s.id} from ${s.project_path} to this conversation?`, { color: "text-weak", textAlign: "center" }),
+      ui.row({ gap: 8 }, [
+        ui.button({ text: "Cancel", variant: "ghost", autofocus: true, onPress: () => { st.confirm = undefined; touch() } }),
+        ui.button({ text: "Watch", variant: "primary", onPress: () => { st.confirm = undefined; void setWatch(s, false) } }),
+      ]),
+    ])
+  }
+
+  function body() {
+    const { visible, providers } = derive()
+    const shown = visible.slice(0, LIMIT)
+    const text = filter.Text()
+    const bar = ui.row({ gap: 8, align: "center" }, [
+      ui.field({
+        editor: filter, placeholder: "Filter by title, directory or provider", size: "large", icon: "magnifying-glass",
+        clearable: text.length > 0, grow: 1, keys: ["ArrowUp", "ArrowDown"], label: "Filter conversations",
+        onSubmit: (event) => { if (event.mod) searchMessages(); else void choose(shown[st.highlight]) },
+      }),
+      ui.button({ text: "Search messages", icon: "magnifying-glass", disabled: !text.trim(), onPress: searchMessages }),
+      ui.select({
+        w: 130, label: "Scope", value: st.all ? "all" : "project",
+        options: [{ value: "project", label: "This project" }, { value: "all", label: "All projects" }],
+        onChange: (event) => { st.all = event.value === "all"; refresh() },
+      }),
+      ui.select({
+        w: 140, label: "Provider", value: st.provider,
+        options: [{ value: "all", label: "All providers" }, ...providers.map((p) => ({ value: p, label: lib.providerName(p) }))],
+        onChange: (event) => { st.provider = event.value; st.highlight = 0; st.scrollTo = 0; touch() },
+      }),
+    ])
+    const rows = [bar]
+    if (st.query) rows.push(ui.row({ gap: 6, align: "center" }, [
+      ui.text(`Messages matching “${st.query}”`, { size: 12, color: "text-weak" }),
+      ui.iconButton({ icon: "close-small", size: "small", label: "Clear message search", onPress: () => { st.query = ""; refresh() } }),
+    ]))
+    rows.push(st.confirm ? confirmBody() : listBody(shown, visible.length))
+    rows.push(ui.row({ gap: 8, align: "center" }, [
+      ui.text(`↑↓ move · Enter quote into this conversation · ${modifier}Enter search messages · eye watches an OpenCode session`, { size: 12, color: "text-weaker", grow: 1, truncate: true }),
+      ui.button({ text: "Close", variant: "ghost", onPress: close }),
+    ]))
+    return ui.col({ w: "full", h: "full", pad: 16, gap: 8 }, rows)
+  }
+
+  ctx.AddDialog({
+    id: DIALOG,
+    title: "Reference or watch a session",
+    size: "x-large",
+    onDismiss: () => { st.open = false },
+    render: (view) => view.Memo("picker", `${rev}:${changed.Version()}:${filter.Version()}`, body),
+  })
+
+  ctx.AddCommand({
+    id: "ref",
+    title: "Reference or watch a session",
+    description: "Quote another agent conversation into this one",
+    group: "another",
+    keywords: "another reference watch session conversation context",
+    section: "session",
+    slash: { name: "ref", arguments: true },
+    run: (input) => { open(input) },
+  })
+})

@@ -54,6 +54,10 @@ type bundle struct {
 	Files  func() map[string][]byte
 	Hashes func() map[string]string
 	Hash   func([]byte) string
+	// Retired names files an earlier release installed and this one no longer
+	// ships. They still count as another's own while they sit unmodified in a
+	// manifest-recorded installation, and installing removes them.
+	Retired []string
 }
 
 // Status is one adapter as another found it.
