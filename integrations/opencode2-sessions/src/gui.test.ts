@@ -113,15 +113,20 @@ function host(options: { routed?: object | null; active?: boolean; quotable?: bo
   const calls: RpcCall[] = []
   const toasts: any[] = []
   const quotes: any[] = []
+  const inserted: string[] = []
   const log: string[] = []
   const contributions: { commands: any[]; dialogs: any[] } = { commands: [], dialogs: [] }
   const state = { routed: options.routed === undefined ? { id: "ses_me", directory: "/work/app", serverId: "local" } : options.routed, busy: new Set<string>() }
-  const text = { value: "" }
-  const changed = signal(), keys = signal()
-  const editor = {
-    Text: () => text.value, SetText: (value: string) => { text.value = value; changed.Fire(value) }, Version: () => changed.Version(), Focus() {},
-    Changed: changed, KeyPressed: keys, Submitted: signal(),
+  const focused: string[] = []
+  const makeEditor = (name: string) => {
+    const text = { value: "" }, changed = signal(), keys = signal()
+    return {
+      Text: () => text.value, SetText: (value: string) => { text.value = value; changed.Fire(value) }, Version: () => changed.Version(), Focus: () => { focused.push(name) },
+      Changed: changed, KeyPressed: keys, Submitted: signal(),
+    }
   }
+  const editors = [makeEditor("filter"), makeEditor("note")]
+  let created = 0
   const sessionsChanged = signal()
   const services = {
     Server: {
@@ -131,23 +136,28 @@ function host(options: { routed?: object | null; active?: boolean; quotable?: bo
       },
     },
     Sessions: { Routed: () => state.routed, Get: (id: string) => ({ id, busy: state.busy.has(id) }), Changed: sessionsChanged },
-    Composer: { Active: () => options.active ?? true, Quotable: () => options.quotable ?? true, AttachQuote: (spec: any) => { log.push("attach"); quotes.push(spec) } },
+    Composer: {
+      Active: () => options.active ?? true, Quotable: () => options.quotable ?? true,
+      AttachQuote: (spec: any) => { log.push("attach"); quotes.push(spec) },
+      InsertText: (text: string) => { log.push("insert"); inserted.push(text) },
+      Focus: () => log.push("focus"),
+    },
     Dialog: { Open: (id: string) => log.push(`open:${id}`), Close: () => log.push("close") },
     Toast: { Show: (spec: any) => toasts.push(spec) },
     App: { Platform: "macos" },
   }
   const ctx = {
-    services, CreateSignal: signal, CreateEditor: () => editor,
+    services, CreateSignal: signal, CreateEditor: () => editors[created++],
     AddCommand: (spec: any) => contributions.commands.push(spec), AddDialog: (spec: any) => contributions.dialogs.push(spec),
   }
   const source = readFileSync(new URL("../gui/init.js", import.meta.url), "utf8")
   const module = { exports: undefined as any }
   const modules: Record<string, unknown> = { "@opencode/plugin": { defineWindow: (setup: unknown) => setup }, "@opencode/ui": ui, "./lib": lib }
-  new Function("require", "module", source)((id: string) => modules[id], module)
+  new Function("require", "module", "task", source)((id: string) => modules[id], module, { defer: (fn: () => void) => fn() })
   module.exports(ctx)
   const [command] = contributions.commands, [dialog] = contributions.dialogs
   const render = () => dialog.render({ Memo: (_key: string, _version: unknown, build: () => Node) => build() }, {}) as Node
-  return { calls, toasts, quotes, log, command, dialog, render, editor, state, sessionsChanged }
+  return { calls, toasts, quotes, inserted, log, focused, command, dialog, render, editor: editors[0], note: editors[1], state, sessionsChanged }
 }
 const settle = async () => { for (let i = 0; i < 10; i++) await new Promise(resolve => setImmediate(resolve)) }
 // The server wraps an RPC result as { output }; the host passes that body through as res.json.
@@ -199,15 +209,91 @@ test("the picker lists this project's other conversations and quotes the picked 
   assert.deepEqual(list.options, { server: "local", directory: "/work/app" })
   const root = h.render()
   assert.deepEqual(rowTitles(root), ["Fix login bug", "Other OpenCode"])
-  const pick = rowsOf(root)[0]
-  press(pick)
+  press(rowsOf(root)[0])
+  assert.equal(h.calls.some(c => c.method === "context"), false, "picking only opens the comment step")
+  attachButton(h.render()).a.onPress()
   await settle()
   assert.deepEqual(h.calls.find(c => c.method === "context")!.input, { directory: "/work/app", all: false, id: "c1", provider: "codex" })
-  assert.deepEqual(h.log, ["open:ref", "close", "attach"])
+  assert.deepEqual(h.log, ["open:ref", "close", "attach", "focus"])
   assert.deepEqual(h.quotes, [{
     text: "# Context of c1", label: "Codex · Fix login bug",
     source: "the Codex conversation \"Fix login bug\" (another context c1 --provider codex)", focus: true,
   }])
+  assert.deepEqual(h.inserted, [], "an empty comment inserts nothing")
+})
+
+const attachButton = (root: Node) => [...walk(root)].find(n => n.t === "button" && n.a.text === "Attach")!
+const commentField = (root: Node) => [...walk(root)].find(n => n.t === "field" && n.a.multiline)!
+
+test("picking a row opens a comment step naming the conversation, and Attach inserts the comment after the quote", async () => {
+  const h = host({ handlers: handlers() })
+  h.command.run("")
+  await settle()
+  press(rowsOf(h.render())[0])
+  const root = h.render()
+  assert.deepEqual(texts(root).slice(0, 2), ["Reference into this conversation", "From Fix login bug · Codex · /work/app"])
+  const field = commentField(root)
+  assert.equal(field.a.editor, h.note)
+  assert.equal(field.a.placeholder, "How should the assistant use this conversation? (optional)")
+  assert.deepEqual(field.a.keys, ["Escape"])
+  assert.deepEqual(h.focused.at(-1), "note")
+  assert.equal(rowsOf(root).length, 0, "the list is replaced")
+  h.note.SetText("Use this to fix the login bug.\nKeep the tests.\n\n")
+  field.a.onSubmit({ mod: true })
+  await settle()
+  assert.deepEqual(h.log, ["open:ref", "close", "attach", "insert", "focus"])
+  assert.equal(h.quotes[0].label, "Codex · Fix login bug")
+  assert.deepEqual(h.inserted, ["Use this to fix the login bug.\nKeep the tests."])
+})
+
+test("a whitespace-only comment inserts nothing and Attach works from the button", async () => {
+  const h = host({ handlers: handlers() })
+  h.command.run("")
+  await settle()
+  press(rowsOf(h.render())[1])
+  h.note.SetText("  \n ")
+  press(attachButton(h.render()))
+  await settle()
+  assert.equal(h.quotes.length, 1)
+  assert.deepEqual(h.inserted, [])
+})
+
+test("Esc and Back return to the list with the filter intact and a fresh comment per pick", async () => {
+  const h = host({ handlers: handlers() })
+  h.command.run("")
+  await settle()
+  h.editor.SetText("login")
+  press(rowsOf(h.render())[0])
+  h.note.SetText("draft comment")
+  h.note.KeyPressed.Fire("Escape")
+  let root = h.render()
+  assert.deepEqual(rowTitles(root), ["Fix login bug"])
+  assert.equal(h.note.Text(), "")
+  assert.equal(h.focused.at(-1), "filter")
+  assert.deepEqual(h.log, ["open:ref"], "nothing was attached or closed")
+  press(rowsOf(root)[0])
+  h.note.SetText("second")
+  press([...walk(h.render())].find(n => n.t === "button" && n.a.text === "Back")!)
+  assert.equal(h.note.Text(), "")
+  assert.deepEqual(rowTitles(h.render()), ["Fix login bug"])
+  assert.equal(h.quotes.length, 0)
+  press(rowsOf(h.render())[0])
+  assert.equal(h.note.Text(), "")
+})
+
+test("a failed context fetch keeps the comment step and the typed comment", async () => {
+  const h = host({ handlers: handlers({ "another.sessions.ref/context": () => ({ ok: false, status: 400, json: { message: "session not found" }, text: "", error: "session not found" }) }) })
+  h.command.run("")
+  await settle()
+  press(rowsOf(h.render())[0])
+  h.note.SetText("keep me")
+  press(attachButton(h.render()))
+  await settle()
+  assert.equal(h.toasts.at(-1).title, "Reference failed")
+  assert.match(h.toasts.at(-1).description, /HTTP 400: session not found/)
+  assert.equal(h.quotes.length, 0)
+  assert.equal(h.note.Text(), "keep me")
+  assert.ok(commentField(h.render()))
 })
 
 test("filtering, the provider select and ⌘Enter search messages drive the list", async () => {
@@ -310,9 +396,9 @@ test("a quote is refused when the conversation changed while the context loaded"
   const h = host({ handlers: handlers() })
   h.command.run("")
   await settle()
-  const pick = rowsOf(h.render())[0]
+  press(rowsOf(h.render())[0])
   h.state.routed = { id: "ses_next", directory: "/work/app", serverId: "local" }
-  press(pick)
+  press(attachButton(h.render()))
   await settle()
   assert.equal(h.quotes.length, 0)
   assert.equal(h.toasts.at(-1).title, "Reference failed")

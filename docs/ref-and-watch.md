@@ -148,12 +148,21 @@ not load plugin GUIs.
   state, and an eye button per OpenCode row for watch/unwatch. Cross-project
   watching asks for confirmation inside the dialog first. Rows live in a native
   virtual list, so keyboard movement and hover highlight work as in the TUI.
-- A pick is attached to the composer with `Composer.AttachQuote`: the card label is
-  `<provider> · <title>`, and its source names the conversation and its
-  `another context` command. The composer takes focus; nothing is sent, and the
-  user sends it with their own message. This replaces the TUI's comment/send
-  dialog in Desktop. Desktop's quote API has no comment-editor handle, so the
-  comment is written in the composer itself.
+- Picking a row (Enter in the filter, or a click) switches the dialog to a comment
+  step: a header (`Reference into <this conversation>`, `From <title> · <provider>
+  · <directory>`), a multiline field ("How should the assistant use this
+  conversation? (optional)", the TUI's wording), **Attach** and **Back**. In the
+  multiline field Enter inserts a newline, so ⌘Enter (Ctrl+Enter elsewhere)
+  attaches and Esc goes back to the list with the filter intact. Back clears the
+  comment, and every pick starts with an empty one.
+- Attach fetches the context, closes the dialog and calls `Composer.AttachQuote`:
+  the card label is `<provider> · <title>`, and its source names the conversation
+  and its `another context` command. A non-empty comment is then added with
+  `Composer.InsertText` at the caret, so the composer's own text is kept, and the
+  composer takes focus. Nothing is sent; the user sends it with their own message.
+  `AttachQuote` returns no handle for the card's own comment editor, which is why
+  the comment is typed in the dialog. A failed fetch toasts and stays on the
+  comment step with the typed text.
 - `/ref` needs a routed conversation. Desktop drafts expose no composer or
   location to plugins, so a draft shows a notice instead of creating a session.
 - `gui/lib.js` holds the pure helpers (labels, session filtering, ages, the quote

@@ -16,6 +16,7 @@ module.exports = plugin.defineWindow((ctx) => {
   const { Server, Sessions, Composer, Dialog, Toast, App } = ctx.services
   const changed = ctx.CreateSignal()
   const filter = ctx.CreateEditor()
+  const note = ctx.CreateEditor()
   const modifier = App.Platform === "macos" ? "⌘" : "Ctrl+"
   const cache = new Map()
 
@@ -28,7 +29,7 @@ module.exports = plugin.defineWindow((ctx) => {
       open: false, session, directory: session?.directory ?? "", serverId: session?.serverId,
       all: initial?.all ?? false, query: initial?.query ?? "", provider: "all",
       sessions: [], loading: true, failure: undefined, listRev: 0,
-      highlight: 0, scrollTo: 0, live: undefined, working: undefined, confirm: undefined, generation: 0,
+      highlight: 0, scrollTo: 0, live: undefined, working: undefined, confirm: undefined, picked: undefined, generation: 0,
     }
   }
   function touch() { rev++; changed.Fire() }
@@ -117,14 +118,34 @@ module.exports = plugin.defineWindow((ctx) => {
     await setWatch(s, removing)
   }
 
-  async function choose(s) {
+  // Picking a row opens the comment step in this dialog: Composer.AttachQuote
+  // returns no handle, so the comment is typed here and inserted into the composer.
+  function pick(s) {
     if (!s || st.working || st.confirm) return
+    st.picked = s
+    note.SetText(""); touch()
+    task.defer(() => note.Focus())
+  }
+
+  function back() {
+    if (!st.picked || st.working) return
+    st.picked = undefined
+    note.SetText(""); touch()
+    task.defer(() => filter.Focus())
+  }
+
+  async function attach() {
+    const s = st.picked
+    if (!s || st.working) return
     st.working = lib.sessionKey(s); touch()
     try {
       const { text } = await call(REF, "context", { directory: st.directory, all: st.all, id: s.id, provider: s.provider })
       if (Sessions.Routed()?.id !== st.session.id) throw new Error("The conversation changed; open /ref again.")
+      const comment = note.Text().trimEnd()
       close()
       Composer.AttachQuote({ ...lib.referenceQuote(s, text), focus: true })
+      if (comment.trim()) Composer.InsertText(comment)
+      Composer.Focus()
     } catch (error) {
       Toast.Show({ title: "Reference failed", description: message(error), variant: "error" })
     } finally { st.working = undefined; if (st.open) touch() }
@@ -153,6 +174,9 @@ module.exports = plugin.defineWindow((ctx) => {
     if (!st.open) return
     if (key === "ArrowDown") move(1)
     else if (key === "ArrowUp") move(-1)
+  })
+  note.KeyPressed.Connect((key) => {
+    if (st.open && key === "Escape") back()
   })
   Sessions.Changed.Connect((session) => {
     if (st.open && st.sessions.some((s) => s.provider === "opencode" && s.id === session.id)) touch()
@@ -197,7 +221,7 @@ module.exports = plugin.defineWindow((ctx) => {
     const props = {
       key, direction: "row", h: ROW, px: 8, gap: 10, align: "center", radius: 6, hover: "surface-hover", selected: st.highlight === index,
       onHover: (event) => { if (event.entered && st.highlight !== index) { st.highlight = index; touch() } },
-      onPress: () => { void choose(s) },
+      onPress: () => { pick(s) },
     }
     if (s.project_path) props.help = s.project_path
     return ui.option(props, cells)
@@ -228,7 +252,30 @@ module.exports = plugin.defineWindow((ctx) => {
     ])
   }
 
+  function commentBody() {
+    const s = st.picked
+    const tail = lib.directoryTail(s.project_path)
+    const busy = st.working === lib.sessionKey(s)
+    return ui.col({ w: "full", h: "full", pad: 16, gap: 12 }, [
+      ui.col({ gap: 2 }, [
+        ui.text(`Reference into ${st.session.title || "this conversation"}`, { size: 15, color: "text-strong", truncate: true }),
+        ui.text(`From ${s.title || s.id} · ${lib.providerName(s.provider)}${tail ? ` · ${tail}` : ""}`, { color: "text-weak", truncate: true }),
+      ]),
+      ui.field({
+        editor: note, multiline: true, size: "large", minH: 120, grow: 1, label: "Comment", keys: ["Escape"],
+        placeholder: "How should the assistant use this conversation? (optional)", readOnly: busy,
+        onSubmit: () => { void attach() },
+      }),
+      ui.row({ gap: 8, align: "center" }, [
+        ui.text(`${modifier}Enter attach · Enter newline · Esc back · nothing is sent`, { size: 12, color: "text-weaker", grow: 1, truncate: true }),
+        ui.button({ text: "Back", variant: "ghost", disabled: busy, onPress: back }),
+        ui.button({ text: "Attach", variant: "primary", loading: busy, onPress: () => { void attach() } }),
+      ]),
+    ])
+  }
+
   function body() {
+    if (st.picked) return commentBody()
     const { visible, providers } = derive()
     const shown = visible.slice(0, LIMIT)
     const text = filter.Text()
@@ -236,7 +283,7 @@ module.exports = plugin.defineWindow((ctx) => {
       ui.field({
         editor: filter, placeholder: "Filter by title, directory or provider", size: "large", icon: "magnifying-glass",
         clearable: text.length > 0, grow: 1, keys: ["ArrowUp", "ArrowDown"], label: "Filter conversations",
-        onSubmit: (event) => { if (event.mod) searchMessages(); else void choose(shown[st.highlight]) },
+        onSubmit: (event) => { if (event.mod) searchMessages(); else pick(shown[st.highlight]) },
       }),
       ui.button({ text: "Search messages", icon: "magnifying-glass", disabled: !text.trim(), onPress: searchMessages }),
       ui.select({
@@ -257,7 +304,7 @@ module.exports = plugin.defineWindow((ctx) => {
     ]))
     rows.push(st.confirm ? confirmBody() : listBody(shown, visible.length))
     rows.push(ui.row({ gap: 8, align: "center" }, [
-      ui.text(`↑↓ move · Enter quote into this conversation · ${modifier}Enter search messages · eye watches an OpenCode session`, { size: 12, color: "text-weaker", grow: 1, truncate: true }),
+      ui.text(`↑↓ move · Enter comment and quote into this conversation · ${modifier}Enter search messages · eye watches an OpenCode session`, { size: 12, color: "text-weaker", grow: 1, truncate: true }),
       ui.button({ text: "Close", variant: "ghost", onPress: close }),
     ]))
     return ui.col({ w: "full", h: "full", pad: 16, gap: 8 }, rows)
@@ -268,7 +315,7 @@ module.exports = plugin.defineWindow((ctx) => {
     title: "Reference or watch a session",
     size: "x-large",
     onDismiss: () => { st.open = false },
-    render: (view) => view.Memo("picker", `${rev}:${changed.Version()}:${filter.Version()}`, body),
+    render: (view) => view.Memo("picker", `${rev}:${changed.Version()}:${filter.Version()}:${note.Version()}`, body),
   })
 
   ctx.AddCommand({
