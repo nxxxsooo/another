@@ -35,15 +35,20 @@ module.exports = plugin.defineWindow((ctx) => {
   const message = (error) => error instanceof Error ? error.message : String(error)
   const notice = (title, error = false) => Toast.Show({ title, variant: error ? "error" : "default" })
 
-  function failure(res) {
+  // The server answers an RPC call as { output } (or { type, message, data } for a
+  // declared error); the host hands that body over as res.json without unwrapping it.
+  function failure(rpc, method, res) {
     const body = res.json
     const detail = body && typeof body === "object" ? body.message ?? body.error?.message ?? body.error : undefined
-    return typeof detail === "string" && detail ? detail : res.error || res.text || `RPC call failed (${res.status})`
+    const reason = typeof detail === "string" && detail ? detail : res.error || res.text || "no details"
+    return res.status ? `${method} request to ${rpc} failed with HTTP ${res.status}: ${reason}` : `${method} request to ${rpc} failed: ${reason}`
   }
   async function call(rpc, method, input) {
     const res = await Server.RpcAsync(rpc, method, input, { server: st.serverId, directory: st.directory })
-    if (!res.ok) throw new Error(failure(res))
-    return res.json
+    if (!res.ok) throw new Error(failure(rpc, method, res))
+    const output = res.json?.output
+    if (!output || typeof output !== "object") throw new Error(`${method} request to ${rpc} returned no output`)
+    return output
   }
 
   function load(all, query) {
@@ -165,7 +170,7 @@ module.exports = plugin.defineWindow((ctx) => {
     filter.SetText("")
     Dialog.Open(DIALOG)
     refresh()
-    call(WATCH, "status", {}).then((value) => { st.live = lib.parseStatus(value); touch() }, (error) => {
+    call(WATCH, "status", {}).then((value) => { st.live = lib.parseStatus(value); touch() }).catch((error) => {
       if (st.open) Toast.Show({ title: "Watch status unavailable", description: message(error), variant: "error" })
     })
   }

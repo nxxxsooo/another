@@ -150,7 +150,8 @@ function host(options: { routed?: object | null; active?: boolean; quotable?: bo
   return { calls, toasts, quotes, log, command, dialog, render, editor, state, sessionsChanged }
 }
 const settle = async () => { for (let i = 0; i < 10; i++) await new Promise(resolve => setImmediate(resolve)) }
-const ok = (json: unknown) => ({ ok: true, status: 200, json, text: "" })
+// The server wraps an RPC result as { output }; the host passes that body through as res.json.
+const ok = (output: unknown) => ({ ok: true, status: 200, json: { output }, text: "" })
 const sessions = [
   session("ses_me", "opencode", "This conversation", "/work/app"),
   session("ses_other", "opencode", "Other OpenCode", "/work/app/pkg"),
@@ -235,11 +236,33 @@ test("filtering, the provider select and ⌘Enter search messages drive the list
   assert.ok(texts(h.render()).some(t => t.includes("login")))
 })
 
-test("a failed list shows the server's message in the dialog", async () => {
-  const h = host({ handlers: handlers({ "another.sessions.ref/list": () => ({ ok: false, status: 500, json: { message: "Not a directory: relative" }, text: "" }) }) })
+test("a failed list names the call, the HTTP status and the server's message", async () => {
+  const h = host({ handlers: handlers({ "another.sessions.ref/list": () => ({ ok: false, status: 500, json: { type: "failed", message: "Not a directory: relative" }, text: "", error: "Not a directory: relative" }) }) })
   h.command.run("")
   await settle()
-  assert.ok(texts(h.render()).includes("Not a directory: relative"))
+  assert.ok(texts(h.render()).includes("list request to another.sessions.ref failed with HTTP 500: Not a directory: relative"))
+})
+
+test("a malformed watch status becomes a toast, not an unhandled rejection", async () => {
+  const h = host({ handlers: handlers({ "another.sessions.watch/status": () => ok({ nope: true }) }) })
+  h.command.run("")
+  await settle()
+  assert.equal(h.toasts.at(-1).title, "Watch status unavailable")
+})
+
+test("an unauthorized or unreachable server is reported with its status or transport error", async () => {
+  const denied = host({ handlers: handlers({ "another.sessions.ref/list": () => ({ ok: false, status: 401, json: { _tag: "UnauthorizedError", message: "Authentication required" }, text: "", error: "Authentication required" }) }) })
+  denied.command.run("")
+  await settle()
+  assert.ok(texts(denied.render()).includes("list request to another.sessions.ref failed with HTTP 401: Authentication required"))
+  const offline = host({ handlers: handlers({ "another.sessions.ref/list": () => ({ ok: false, status: 0, text: "", error: 'Server "local" is not connected' }) }) })
+  offline.command.run("")
+  await settle()
+  assert.ok(texts(offline.render()).includes('list request to another.sessions.ref failed: Server "local" is not connected'))
+  const bare = host({ handlers: handlers({ "another.sessions.ref/list": () => ({ ok: true, status: 200, json: { sessions: [] }, text: "" }) }) })
+  bare.command.run("")
+  await settle()
+  assert.ok(texts(bare.render()).includes("list request to another.sessions.ref returned no output"))
 })
 
 test("watching marks running sessions, toggles the eye, and confirms across projects", async () => {
