@@ -262,7 +262,7 @@ module.exports = plugin.defineWindow((ctx) => {
         ui.text(`From ${s.title || s.id} · ${lib.providerName(s.provider)}${tail ? ` · ${tail}` : ""}`, { color: "text-weak", truncate: true }),
       ]),
       ui.field({
-        editor: note, multiline: true, minH: 120, grow: 1, label: "Comment", keys: ["Escape"],
+        editor: note, multiline: true, minH: 72, maxH: 200, label: "Comment", keys: ["Escape"],
         placeholder: "How should the assistant use this conversation? (optional)", readOnly: busy,
         onSubmit: () => { void attach() },
       }),
