@@ -11,6 +11,7 @@ const DIALOG = "ref"
 const ROW = 34
 const LIMIT = 200
 const FRESH = 30_000
+const COLUMN = 600
 
 module.exports = plugin.defineWindow((ctx) => {
   const { Server, Sessions, Composer, Dialog, Toast, App } = ctx.services
@@ -29,7 +30,7 @@ module.exports = plugin.defineWindow((ctx) => {
       open: false, session, directory: session?.directory ?? "", serverId: session?.serverId,
       all: initial?.all ?? false, query: initial?.query ?? "", provider: "all",
       sessions: [], loading: true, failure: undefined, listRev: 0,
-      highlight: 0, scrollTo: 0, live: undefined, working: undefined, confirm: undefined, picked: undefined, generation: 0,
+      highlight: 0, scrollTo: 0, live: undefined, working: undefined, confirm: undefined, picked: undefined, preview: undefined, generation: 0,
     }
   }
   function touch() { rev++; changed.Fire() }
@@ -118,30 +119,52 @@ module.exports = plugin.defineWindow((ctx) => {
     await setWatch(s, removing)
   }
 
+  // The conversation's context is fetched once per pick: it feeds the preview
+  // and, when attached, the quote. A failed fetch is retried by the next attach.
+  function contextOf(s) {
+    const key = JSON.stringify([st.serverId, st.directory, st.all, s.provider, s.id])
+    if (st.preview?.key === key && st.preview.status !== "error") return st.preview
+    const entry = { key, status: "loading", text: "", lines: [], error: "" }
+    const live = () => st.open && st.preview === entry
+    entry.promise = call(REF, "context", { directory: st.directory, all: st.all, id: s.id, provider: s.provider }).then(({ text }) => {
+      entry.text = text; entry.lines = lib.previewLines(text); entry.status = "ready"
+      if (live()) touch()
+      return text
+    }, (error) => {
+      entry.status = "error"; entry.error = message(error)
+      if (live()) touch()
+      throw error
+    })
+    entry.promise.catch(() => {})
+    st.preview = entry
+    return entry
+  }
+
   // Picking a row opens the comment step in this dialog: Composer.AttachQuote
   // returns no handle, so the comment is typed here and inserted into the composer.
   function pick(s) {
     if (!s || st.working || st.confirm) return
     st.picked = s
-    note.SetText(""); touch()
+    note.SetText("")
+    contextOf(s); touch()
     task.defer(() => note.Focus())
   }
 
   function back() {
     if (!st.picked || st.working) return
-    st.picked = undefined
+    st.picked = undefined; st.preview = undefined
     note.SetText(""); touch()
     task.defer(() => filter.Focus())
   }
 
-  async function attach() {
-    const s = st.picked
-    if (!s || st.working) return
+  // From the comment step this inserts the typed comment; attachNow skips the step.
+  async function attach(s = st.picked, withComment = true) {
+    if (!s || st.working || st.confirm) return
     st.working = lib.sessionKey(s); touch()
     try {
-      const { text } = await call(REF, "context", { directory: st.directory, all: st.all, id: s.id, provider: s.provider })
+      const text = await contextOf(s).promise
       if (Sessions.Routed()?.id !== st.session.id) throw new Error("The conversation changed; open /ref again.")
-      const comment = note.Text().trimEnd()
+      const comment = withComment ? note.Text().trimEnd() : ""
       close()
       Composer.AttachQuote({ ...lib.referenceQuote(s, text), focus: true })
       if (comment.trim()) Composer.InsertText(comment)
@@ -150,6 +173,8 @@ module.exports = plugin.defineWindow((ctx) => {
       Toast.Show({ title: "Reference failed", description: message(error), variant: "error" })
     } finally { st.working = undefined; if (st.open) touch() }
   }
+
+  const attachNow = (s) => attach(s, false)
 
   function close() { st.open = false; Dialog.Close() }
 
@@ -212,6 +237,11 @@ module.exports = plugin.defineWindow((ctx) => {
     cells.push(st.working === key
       ? ui.row({ w: 72, justify: "end" }, [ui.loader({ size: 14 })])
       : ui.text(lib.ago(s.updated_at, Date.now()), { w: 72, color: "text-weak", textAlign: "end", noWrap: true }))
+    cells.push(ui.row({ w: 28, justify: "center" }, [ui.iconButton({
+      icon: "markdown-quote", size: "small", label: "Quote without a comment",
+      help: `Quote now, skipping the comment (Shift+Enter)`, disabled: !!st.working,
+      onPress: () => { void attachNow(s) },
+    })]))
     cells.push(ui.row({ w: 28, justify: "center" }, s.provider === "opencode" && st.live ? [ui.iconButton({
       icon: "outline-eye", size: "small", pressed: watched, label: watched ? "Stop watching" : "Watch",
       help: watched ? "Stop watching" : "Watch: report its turn ends here", disabled: !!st.working,
@@ -252,24 +282,40 @@ module.exports = plugin.defineWindow((ctx) => {
     ])
   }
 
+  function previewBox() {
+    const p = st.preview
+    let content
+    if (!p || p.status === "loading") content = [ui.row({ gap: 8, align: "center" }, [ui.loader({ size: 14 }), ui.text("Loading the conversation…", { color: "text-weak" })])]
+    else if (p.status === "error") content = [ui.text(`Could not load a preview: ${lib.truncate(p.error, 200)}`, { color: "text-weak" })]
+    else if (!p.lines.length) content = [ui.text("This conversation has no text yet.", { color: "text-weak" })]
+    else content = p.lines.map((line) => ui.text(line, { color: "text-weak", truncate: true }))
+    return ui.col({ w: "full", gap: 4, pad: 10, fill: "surface-1", border: "border-weak", radius: 8, clip: true, label: "Preview" }, [
+      ui.text("Preview", { size: 12, color: "text-weaker" }),
+      ...content,
+    ])
+  }
+
   function commentBody() {
     const s = st.picked
     const tail = lib.directoryTail(s.project_path)
     const busy = st.working === lib.sessionKey(s)
-    return ui.col({ w: "full", h: "full", pad: 16, gap: 12 }, [
-      ui.col({ gap: 2 }, [
-        ui.text(`Reference into ${st.session.title || "this conversation"}`, { size: 15, color: "text-strong", truncate: true }),
-        ui.text(`From ${s.title || s.id} · ${lib.providerName(s.provider)}${tail ? ` · ${tail}` : ""}`, { color: "text-weak", truncate: true }),
-      ]),
-      ui.field({
-        editor: note, multiline: true, minH: 72, maxH: 200, label: "Comment", keys: ["Escape"],
-        placeholder: "How should the assistant use this conversation? (optional)", readOnly: busy,
-        onSubmit: () => { void attach() },
-      }),
-      ui.row({ gap: 8, align: "center" }, [
-        ui.text(`${modifier}Enter attach · Enter newline · Esc back · nothing is sent`, { size: 12, color: "text-weaker", grow: 1, truncate: true }),
-        ui.button({ text: "Back", variant: "ghost", disabled: busy, onPress: back }),
-        ui.button({ text: "Attach", variant: "primary", loading: busy, onPress: () => { void attach() } }),
+    return ui.col({ w: "full", h: "full", pad: 16, align: "center" }, [
+      ui.col({ w: "full", maxW: COLUMN, gap: 12 }, [
+        ui.col({ gap: 2 }, [
+          ui.text(`Reference into ${st.session.title || "this conversation"}`, { size: 15, color: "text-strong", truncate: true }),
+          ui.text(`From ${s.title || s.id} · ${lib.providerName(s.provider)}${tail ? ` · ${tail}` : ""}`, { color: "text-weak", truncate: true }),
+        ]),
+        previewBox(),
+        ui.field({
+          editor: note, multiline: true, minH: 72, maxH: 200, label: "Comment", keys: ["Escape"],
+          placeholder: "How should the assistant use this conversation? (optional)", readOnly: busy,
+          onSubmit: () => { void attach() },
+        }),
+        ui.row({ gap: 8, align: "center" }, [
+          ui.text(`${modifier}Enter attach · Enter newline · Esc back · nothing is sent`, { size: 12, color: "text-weaker", grow: 1, truncate: true }),
+          ui.button({ text: "Back", variant: "ghost", disabled: busy, onPress: back }),
+          ui.button({ text: "Attach", variant: "primary", loading: busy, onPress: () => { void attach() } }),
+        ]),
       ]),
     ])
   }
@@ -283,7 +329,7 @@ module.exports = plugin.defineWindow((ctx) => {
       ui.field({
         editor: filter, placeholder: "Filter by title, directory or provider", size: "large", icon: "magnifying-glass",
         clearable: text.length > 0, grow: 1, keys: ["ArrowUp", "ArrowDown"], label: "Filter conversations",
-        onSubmit: (event) => { if (event.mod) searchMessages(); else pick(shown[st.highlight]) },
+        onSubmit: (event) => { if (event.mod) searchMessages(); else if (event.shift) void attachNow(shown[st.highlight]); else pick(shown[st.highlight]) },
       }),
       ui.button({ text: "Search messages", icon: "magnifying-glass", disabled: !text.trim(), onPress: searchMessages }),
       ui.select({
@@ -304,7 +350,7 @@ module.exports = plugin.defineWindow((ctx) => {
     ]))
     rows.push(st.confirm ? confirmBody() : listBody(shown, visible.length))
     rows.push(ui.row({ gap: 8, align: "center" }, [
-      ui.text(`↑↓ move · Enter comment and quote into this conversation · ${modifier}Enter search messages · eye watches an OpenCode session`, { size: 12, color: "text-weaker", grow: 1, truncate: true }),
+      ui.text(`↑↓ move · Enter comment, then quote · Shift+Enter quote now · ${modifier}Enter search messages · eye watches`, { size: 12, color: "text-weaker", grow: 1, truncate: true }),
       ui.button({ text: "Close", variant: "ghost", onPress: close }),
     ]))
     return ui.col({ w: "full", h: "full", pad: 16, gap: 8 }, rows)

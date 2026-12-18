@@ -210,9 +210,10 @@ test("the picker lists this project's other conversations and quotes the picked 
   const root = h.render()
   assert.deepEqual(rowTitles(root), ["Fix login bug", "Other OpenCode"])
   press(rowsOf(root)[0])
-  assert.equal(h.calls.some(c => c.method === "context"), false, "picking only opens the comment step")
+  assert.equal(h.quotes.length, 0, "picking only opens the comment step")
   attachButton(h.render()).a.onPress()
   await settle()
+  assert.equal(h.calls.filter(c => c.method === "context").length, 1, "the preview's fetch is reused")
   assert.deepEqual(h.calls.find(c => c.method === "context")!.input, { directory: "/work/app", all: false, id: "c1", provider: "codex" })
   assert.deepEqual(h.log, ["open:ref", "close", "attach", "focus"])
   assert.deepEqual(h.quotes, [{
@@ -244,6 +245,141 @@ test("picking a row opens a comment step naming the conversation, and Attach ins
   assert.deepEqual(h.log, ["open:ref", "close", "attach", "insert", "focus"])
   assert.equal(h.quotes[0].label, "Codex · Fix login bug")
   assert.deepEqual(h.inserted, ["Use this to fix the login bug.\nKeep the tests."])
+})
+
+const long = ["# Context of c1", "", "  first line  ", "second", "", "third", "fourth", "fifth", "sixth", "seventh", "x".repeat(400)].join("\n")
+const previewBox = (root: Node) => [...walk(root)].find(n => n.t === "col" && n.a.label === "Preview")!
+const previewTexts = (root: Node) => [...walk(previewBox(root).b)].filter(n => n.t === "text").map(n => String(n.a))
+
+test("preview lines are the first non-empty lines of the context, each cut short", () => {
+  assert.deepEqual(lib.previewLines(long), ["# Context of c1", "first line", "second", "third", "fourth", "fifth"])
+  assert.deepEqual(lib.previewLines("a\r\n\r\n b \n"), ["a", "b"])
+  assert.deepEqual(lib.previewLines(""), [])
+  assert.equal(lib.previewLines("x".repeat(400))[0].length, 160)
+})
+
+test("the comment step centers a 600-wide column holding the header, preview, field and footer", async () => {
+  const h = host({ handlers: handlers() })
+  h.command.run("")
+  await settle()
+  press(rowsOf(h.render())[0])
+  await settle()
+  const root = h.render()
+  assert.equal(root.a.align, "center")
+  const column = root.b[0]
+  assert.equal(column.a.maxW, 600)
+  const inside = [...walk(column.b)]
+  for (const t of ["field", "button"]) assert.ok(inside.some(n => n.t === t), `${t} is inside the column`)
+  assert.ok(inside.includes(previewBox(root)))
+  assert.equal(inside.filter(n => n.t === "button").length, 2)
+})
+
+test("picking shows a loader, then a short preview, and Attach reuses the fetched context", async () => {
+  let release!: (value: unknown) => void
+  const pending = new Promise(resolve => { release = resolve })
+  const h = host({ handlers: handlers({ "another.sessions.ref/context": () => pending }) })
+  h.command.run("")
+  await settle()
+  press(rowsOf(h.render())[0])
+  assert.ok([...walk(previewBox(h.render()).b)].some(n => n.t === "loader"))
+  assert.equal(h.calls.filter(c => c.method === "context").length, 1)
+  release(ok({ text: long }))
+  await settle()
+  assert.deepEqual(previewTexts(h.render()), ["Preview", "# Context of c1", "first line", "second", "third", "fourth", "fifth"])
+  press(attachButton(h.render()))
+  await settle()
+  assert.equal(h.calls.filter(c => c.method === "context").length, 1, "Attach reuses the preview's fetch")
+  assert.equal(h.quotes.length, 1)
+  assert.match(h.quotes[0].text, /^# Context of c1\n\n {2}first line/)
+})
+
+test("Attach while the preview is still loading waits for that fetch", async () => {
+  let release!: (value: unknown) => void
+  const pending = new Promise(resolve => { release = resolve })
+  const h = host({ handlers: handlers({ "another.sessions.ref/context": () => pending }) })
+  h.command.run("")
+  await settle()
+  press(rowsOf(h.render())[0])
+  press(attachButton(h.render()))
+  await settle()
+  assert.equal(h.quotes.length, 0)
+  release(ok({ text: long }))
+  await settle()
+  assert.equal(h.quotes.length, 1)
+  assert.equal(h.calls.filter(c => c.method === "context").length, 1)
+})
+
+test("a failed preview shows a short error and Attach fetches again", async () => {
+  let attempts = 0
+  const h = host({ handlers: handlers({ "another.sessions.ref/context": () => ++attempts === 1 ? { ok: false, status: 500, json: { message: "boom" }, text: "", error: "boom" } : ok({ text: "# Retried\n" }) }) })
+  h.command.run("")
+  await settle()
+  press(rowsOf(h.render())[0])
+  await settle()
+  assert.deepEqual(previewTexts(h.render()), ["Preview", "Could not load a preview: context request to another.sessions.ref failed with HTTP 500: boom"])
+  assert.equal(h.toasts.length, 0, "a failed preview is quiet; only Attach toasts")
+  h.note.SetText("note")
+  press(attachButton(h.render()))
+  await settle()
+  assert.equal(attempts, 2)
+  assert.deepEqual(h.quotes.map(q => q.text), ["# Retried"])
+  assert.deepEqual(h.inserted, ["note"])
+})
+
+test("Back drops the preview so the next pick fetches its own", async () => {
+  const h = host({ handlers: handlers() })
+  h.command.run("")
+  await settle()
+  press(rowsOf(h.render())[0])
+  await settle()
+  h.note.KeyPressed.Fire("Escape")
+  press(rowsOf(h.render())[1])
+  await settle()
+  assert.deepEqual(h.calls.filter(c => c.method === "context").map(c => c.input.id), ["c1", "ses_other"])
+})
+
+test("the quote button and Shift+Enter attach straight from the list without a comment step", async () => {
+  const h = host({ handlers: handlers() })
+  h.command.run("")
+  await settle()
+  const quoteButton = (root: Node, index: number) => [...walk(rowsOf(root)[index].b)].find(n => n.t === "iconButton" && n.a.icon === "markdown-quote")!
+  press(quoteButton(h.render(), 1))
+  await settle()
+  assert.deepEqual(h.log, ["open:ref", "close", "attach", "focus"])
+  assert.equal(h.quotes[0].label, "OpenCode · Other OpenCode")
+  assert.deepEqual(h.inserted, [])
+  assert.equal(h.focused.includes("note"), false)
+
+  const h2 = host({ handlers: handlers() })
+  h2.command.run("")
+  await settle()
+  const field = [...walk(h2.render())].find(n => n.t === "field")!
+  field.a.onSubmit({ shift: true })
+  await settle()
+  assert.equal(h2.quotes.length, 1)
+  assert.equal(h2.quotes[0].label, "Codex · Fix login bug")
+  assert.deepEqual(h2.log, ["open:ref", "close", "attach", "focus"])
+  assert.deepEqual(h2.calls.filter(c => c.method === "context").length, 1)
+
+  const h3 = host({ handlers: handlers() })
+  h3.command.run("")
+  await settle()
+  const plain = [...walk(h3.render())].find(n => n.t === "field")!
+  plain.a.onSubmit({})
+  assert.ok(commentField(h3.render()), "plain Enter still opens the comment step")
+  assert.equal(h3.quotes.length, 0)
+})
+
+test("a failed direct attach toasts and leaves the list open", async () => {
+  const h = host({ handlers: handlers({ "another.sessions.ref/context": () => ({ ok: false, status: 400, json: { message: "gone" }, text: "", error: "gone" }) }) })
+  h.command.run("")
+  await settle()
+  const field = [...walk(h.render())].find(n => n.t === "field")!
+  field.a.onSubmit({ shift: true })
+  await settle()
+  assert.equal(h.toasts.at(-1).title, "Reference failed")
+  assert.equal(h.quotes.length, 0)
+  assert.equal(rowsOf(h.render()).length, 2)
 })
 
 test("a whitespace-only comment inserts nothing and Attach works from the button", async () => {
@@ -358,7 +494,7 @@ test("watching marks running sessions, toggles the eye, and confirms across proj
   await settle()
   const eye = (root: Node, title: string) => {
     const row = rowsOf(root).find(r => [...walk(r.b)].some(n => n.t === "text" && n.a === title))!
-    return [...walk(row.b)].find(n => n.t === "iconButton")
+    return [...walk(row.b)].find(n => n.t === "iconButton" && n.a.icon === "outline-eye")
   }
   let root = h.render()
   assert.equal(eye(root, "Fix login bug"), undefined, "only OpenCode sessions can be watched")
@@ -381,7 +517,7 @@ test("watching a session from another project asks inside the dialog first", asy
   h.command.run("--all")
   await settle()
   const row = rowsOf(h.render()).find(r => [...walk(r.b)].some(n => n.t === "text" && n.a === "Far away"))!
-  press([...walk(row.b)].find(n => n.t === "iconButton")!)
+  press([...walk(row.b)].find(n => n.t === "iconButton" && n.a.icon === "outline-eye")!)
   await settle()
   assert.equal(h.calls.some(c => c.method === "add"), false)
   const root = h.render()

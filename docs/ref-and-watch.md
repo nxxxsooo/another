@@ -149,20 +149,31 @@ not load plugin GUIs.
   watching asks for confirmation inside the dialog first. Rows live in a native
   virtual list, so keyboard movement and hover highlight work as in the TUI.
 - Picking a row (Enter in the filter, or a click) switches the dialog to a comment
-  step: a header (`Reference into <this conversation>`, `From <title> · <provider>
-  · <directory>`), a multiline field ("How should the assistant use this
-  conversation? (optional)", the TUI's wording), **Attach** and **Back**. In the
-  multiline field Enter inserts a newline, so ⌘Enter (Ctrl+Enter elsewhere)
-  attaches and Esc goes back to the list with the filter intact. Back clears the
-  comment, and every pick starts with an empty one.
+  step: a centered column at most 600 wide holding a header (`Reference into <this
+  conversation>`, `From <title> · <provider> · <directory>`), a preview, a multiline
+  field ("How should the assistant use this conversation? (optional)", the TUI's
+  wording), **Attach** and **Back**. In the multiline field Enter inserts a newline,
+  so ⌘Enter (Ctrl+Enter elsewhere) attaches and Esc goes back to the list with the
+  filter intact. Back clears the comment, and every pick starts with an empty one.
+- The preview is fetched on pick with the same `context` call Attach uses: a loader
+  while it loads, then the first six non-empty lines (each cut short) in a raised
+  box, or a short error line if the fetch fails. Attach reuses that fetch (it waits
+  for one still loading, and retries after a failure), so a pick costs one call.
+- To skip the comment step, **Shift+Enter** in the filter field quotes the
+  highlighted row straight away, and each row has a quote button doing the same.
+  Shift+Enter was chosen because plain Enter opens the comment step and ⌘Enter is
+  Search messages, so it collides with neither; the host documents `shift` on the
+  submit event. `ui.field` `keys` only hands `ArrowUp`, `ArrowDown` and `Escape` to
+  plugins, so no other chord could be bound there. The row button works even where
+  a host does not report Shift on submit.
 - Attach fetches the context, closes the dialog and calls `Composer.AttachQuote`:
   the card label is `<provider> · <title>`, and its source names the conversation
   and its `another context` command. A non-empty comment is then added with
   `Composer.InsertText` at the caret, so the composer's own text is kept, and the
   composer takes focus. Nothing is sent; the user sends it with their own message.
   `AttachQuote` returns no handle for the card's own comment editor, which is why
-  the comment is typed in the dialog. A failed fetch toasts and stays on the
-  comment step with the typed text.
+  the comment is typed in the dialog. A failed attach toasts and stays on the
+  comment step with the typed text (or on the list, for a direct attach).
 - `/ref` needs a routed conversation. Desktop drafts expose no composer or
   location to plugins, so a draft shows a notice instead of creating a session.
 - `gui/lib.js` holds the pure helpers (labels, session filtering, ages, the quote

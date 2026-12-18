@@ -115,4 +115,15 @@ function referenceQuote(session, text) {
 
 const sessionKey = (session) => `${session.provider}:${session.id}`
 
-module.exports = { providerName, truncate, directoryTail, parseReferenceInput, checkSessions, parseStatus, rowDirectory, visibleSessions, providersOf, ago, referenceQuote, sessionKey }
+// The first few non-empty lines of a conversation context, each cut short, for a preview.
+function previewLines(text, count = 6, width = 160) {
+  const lines = []
+  for (const line of String(text).split(/\r?\n/)) {
+    const trimmed = line.trim()
+    if (trimmed) lines.push(truncate(trimmed, width))
+    if (lines.length >= count) break
+  }
+  return lines
+}
+
+module.exports = { previewLines, providerName, truncate, directoryTail, parseReferenceInput, checkSessions, parseStatus, rowDirectory, visibleSessions, providersOf, ago, referenceQuote, sessionKey }
