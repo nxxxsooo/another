@@ -144,12 +144,20 @@ release:
 
     ## Compatibility
 
-    - **`/ref` in OpenCode Desktop.** The OpenCode plugin now includes a
-      desktop picker that quotes the chosen conversation above the message
-      box. Refresh the installed plugin after upgrading with
+    - **`/ref` in OpenCode Desktop is rebuilt for OpenCode 2.6.** The
+      Desktop part is now a `plugin.toml` interface that OpenCode 2.6 or later
+      loads; the prebuilt bundle older releases installed is removed on
+      upgrade, and OpenCode 2.5 Desktop no longer gets the picker. Picking a
+      conversation opens a comment step with a short preview of it, and
+      Shift+Enter (or a row's quote button) quotes without a comment. Refresh
+      the installed plugin after upgrading with
       `another integrations install opencode --kind recall`; Desktop then
-      loads it. The web UI does not load plugin interfaces, and in Desktop
-      `/ref` needs an existing conversation.
+      asks you to enable it. The web UI does not load plugin interfaces, and
+      in Desktop `/ref` needs an existing conversation.
+    - **Known limits of the Desktop picker.** Its dialog has a fixed size
+      rather than following the window, and your comment is inserted into the
+      composer text after the quote card, not into the card's own comment
+      editor.
     - **The terminal `/ref` is unchanged.**
 
     Coverage gaps are documented per platform: see
