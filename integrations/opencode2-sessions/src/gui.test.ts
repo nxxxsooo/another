@@ -176,12 +176,12 @@ const handlers = (overrides: Record<string, (input: any) => any> = {}) => ({
   ...overrides,
 })
 
-test("the GUI registers /ref with the arguments slash and an x-large dialog", () => {
+test("the GUI registers /ref with the arguments slash and a large dialog", () => {
   const h = host({ handlers: handlers() })
   assert.equal(h.command.id, "ref")
   assert.deepEqual(h.command.slash, { name: "ref", arguments: true })
   assert.equal(h.dialog.id, "ref")
-  assert.equal(h.dialog.size, "x-large")
+  assert.equal(h.dialog.size, "large")
 })
 
 test("/ref without a quotable conversation shows a notice and opens nothing", () => {
