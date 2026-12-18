@@ -313,7 +313,7 @@ module.exports = plugin.defineWindow((ctx) => {
   ctx.AddDialog({
     id: DIALOG,
     title: "Reference or watch a session",
-    size: "large",
+    size: "x-large",
     onDismiss: () => { st.open = false },
     render: (view) => view.Memo("picker", `${rev}:${changed.Version()}:${filter.Version()}:${note.Version()}`, body),
   })

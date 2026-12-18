@@ -142,7 +142,7 @@ not load plugin GUIs.
   arguments in the conversation's directory. The GUI calls it with
   `Server.RpcAsync`. Failures are declared RPC errors so the GUI shows the CLI's
   message. Watching reuses `another.sessions.watch`.
-- The picker is a `large` (680×600) dialog (`AddDialog`): a filter field (title,
+- The picker is an `x-large` dialog (`AddDialog`): a filter field (title,
   directory, provider), **Search messages** / ⌘Enter (Ctrl+Enter elsewhere) for
   full-text search, scope and provider selects, `●` from the client's session
   state, and an eye button per OpenCode row for watch/unwatch. Cross-project
