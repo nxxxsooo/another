@@ -1,5 +1,5 @@
-// Shared by the server, TUI and GUI parts. Keep this module free of Node and
-// UI imports: the GUI window bundles it and has no Node built-ins.
+// Shared by the server and TUI parts; gui/lib.js keeps a copy of the parsing
+// helpers for the Desktop window, which cannot import TypeScript.
 export type Session = { id: string; provider: string; title: string; project_path: string; updated_at: string }
 
 export function parseReferenceInput(input: string) {
@@ -45,7 +45,7 @@ const contextOutput = { type: "object", properties: { text: { type: "string" } }
 // reaches it only as a generic "RPC call failed".
 const errors = { failed: { type: "null" } } as const
 
-// GUI windows cannot spawn processes, so the server part runs the another CLI
+// Desktop windows cannot spawn processes, so the server part runs the another CLI
 // for them. The TUI keeps running it in its own process.
 export const refRPC = {
   id: "another.sessions.ref",

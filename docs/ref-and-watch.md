@@ -127,30 +127,67 @@ OpenCode events instead. The pre-existing Herdr **H** navigation action is uncha
 
 ## OpenCode Desktop
 
-The same plugin ships a `./gui-experimental` part (`src/gui.tsx`, built into the
-committed `dist/gui-experimental.cjs` and installed as `gui-experimental.cjs`).
-Desktop loads it from the installed plugin directory; the web UI does not load
-plugin GUIs.
+The same plugin ships a GUI part: a `plugin.toml` manifest with CommonJS source
+(`gui/plugin.toml`, `init.js`, `lib.js`), installed flat beside the server and TUI
+files. With no `exports` in the installed `package.json`, OpenCode loads the root
+`plugin.toml` for Desktop. The GUI id is `another-sessions` (a GUI id allows only
+lowercase letters, digits and hyphens, so it is not the server's `another.sessions`),
+and it requests only the `server-write` capability that `Server.RpcAsync` needs.
+Nothing is compiled: Desktop reads the files as written. Desktop loads the part
+from the installed plugin directory and asks the user to enable it; the web UI does
+not load plugin GUIs.
 
-- Windows cannot spawn processes, so the server part registers
-  `another.sessions.ref` (`list`, `context`) and runs the same CLI arguments in
-  the conversation's directory. Failures are declared RPC errors so the GUI shows
-  the CLI's message. Watching reuses `another.sessions.watch`.
-- The picker is a custom `x-large` dialog: a filter field (title, directory,
-  provider), **Search messages** / ⌘Enter for full-text search, scope and
-  provider selects, `●` from the client's session status, and an eye button per
-  OpenCode row for watch/unwatch (cross-project watching confirms first).
-- A pick is attached to the composer as a quote (`source.subject` names the
-  conversation and its `another context` command) and its comment editor opens.
-  Nothing is sent; the user sends it with their own message. This replaces the
-  TUI's comment/send dialog in Desktop.
+- The window half has no Node built-ins and cannot spawn processes, so the server
+  part registers `another.sessions.ref` (`list`, `context`) and runs the same CLI
+  arguments in the conversation's directory. The GUI calls it with
+  `Server.RpcAsync`. Failures are declared RPC errors so the GUI shows the CLI's
+  message. Watching reuses `another.sessions.watch`.
+- The picker is an `x-large` dialog (`AddDialog`): a filter field (title,
+  directory, provider), **Search messages** / ⌘Enter (Ctrl+Enter elsewhere) for
+  full-text search, scope and provider selects, `●` from the client's session
+  state, and an eye button per OpenCode row for watch/unwatch. Cross-project
+  watching asks for confirmation inside the dialog first. Rows live in a native
+  virtual list, so keyboard movement and hover highlight work as in the TUI.
+- Picking a row (Enter in the filter, or a click) switches the dialog to a comment
+  step: a centered column at most 600 wide holding a header (`Reference into <this
+  conversation>`, `From <title> · <provider> · <directory>`), a preview, a multiline
+  field ("How should the assistant use this conversation? (optional)", the TUI's
+  wording), **Attach** and **Back**. In the multiline field Enter inserts a newline,
+  so ⌘Enter (Ctrl+Enter elsewhere) attaches and Esc goes back to the list with the
+  filter intact. Back clears the comment, and every pick starts with an empty one.
+- The preview is fetched on pick with the same `context` call Attach uses: a loader
+  while it loads, then the first six non-empty lines (each cut short) in a raised
+  box, or a short error line if the fetch fails. Attach reuses that fetch (it waits
+  for one still loading, and retries after a failure), so a pick costs one call.
+- To skip the comment step, **Shift+Enter** in the filter field quotes the
+  highlighted row straight away, and each row has a quote button doing the same.
+  Shift+Enter was chosen because plain Enter opens the comment step and ⌘Enter is
+  Search messages, so it collides with neither; the host documents `shift` on the
+  submit event. `ui.field` `keys` only hands `ArrowUp`, `ArrowDown` and `Escape` to
+  plugins, so no other chord could be bound there. The row button works even where
+  a host does not report Shift on submit.
+- Attach fetches the context, closes the dialog and calls `Composer.AttachQuote`:
+  the card label is `<provider> · <title>`, and its source names the conversation
+  and its `another context` command. A non-empty comment is then added with
+  `Composer.InsertText` at the caret, so the composer's own text is kept, and the
+  composer takes focus. Nothing is sent; the user sends it with their own message.
+  `AttachQuote` returns no handle for the card's own comment editor, which is why
+  the comment is typed in the dialog. A failed attach toasts and stays on the
+  comment step with the typed text (or on the list, for a direct attach).
 - `/ref` needs a routed conversation. Desktop drafts expose no composer or
   location to plugins, so a draft shows a notice instead of creating a session.
+- `gui/lib.js` holds the pure helpers (labels, session filtering, ages, the quote
+  text). It copies a few functions from `labels.ts`, `ref.ts` and `watch.ts`
+  because the GUI cannot import TypeScript; `src/gui.test.ts` checks the copies
+  agree.
+- Earlier releases shipped a prebuilt `gui-experimental.cjs` for the older
+  `@opencode/plugin/gui` SDK, which OpenCode Desktop 2.6 no longer loads. The
+  installer treats that file as retired: an unmodified copy is removed on upgrade.
 
 ## Integration and installation
 
 - Integration: `opencode2-sessions`; plugin ID: `another.sessions`.
-- Bundled TypeScript/TSX is embedded in the Go binary and installed under
+- The bundled TypeScript/TSX and the Desktop GUI files are embedded in the Go binary and installed under
   OpenCode's `plugins/another-sessions/`, alongside the recall MCP/skill integration.
 - Enable OpenCode session references in setup, or use
   `another integrations install opencode --kind recall`. Removal uses the same

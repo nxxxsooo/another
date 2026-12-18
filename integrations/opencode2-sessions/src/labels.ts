@@ -1,4 +1,4 @@
-// Pure label helpers shared by the TUI and the GUI window bundle; no Node imports.
+// Pure label helpers for the TUI; gui/lib.js keeps a copy for the Desktop window.
 // Cell-width/directory-tail rules ported from Annotate's reference picker.
 const wide = /[\u1100-\u115F\u2E80-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE10-\uFE19\uFE30-\uFE6F\uFF00-\uFF60\uFFE0-\uFFE6\u{1F300}-\u{1FAFF}\u{20000}-\u{3FFFD}]/u
 const zeroWidth = /[\p{Mark}\u200D\uFE0F]/u

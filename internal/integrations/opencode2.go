@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -143,7 +144,7 @@ func OpenCode2Status(configDir string) Status {
 	}
 	status.Language, status.Version = saved.Language, saved.Version
 	switch {
-	case !sameHashes(installed, saved.Files):
+	case !sameHashes(installed, recordedFiles(saved.Files, installed, opencode2Bundle)):
 		status.State = StateModified
 	case current:
 		status.State = StateCurrent
@@ -153,12 +154,13 @@ func OpenCode2Status(configDir string) Status {
 	return status
 }
 
-// readInstalled hashes the files another would write, as they exist on disk.
-// A file another does not ship is ignored: the comparison is about the plugin,
-// not about everything that shares its directory.
+// readInstalled hashes the files another would write, as they exist on disk,
+// and any retired file still there. A file another does not ship is otherwise
+// ignored: the comparison is about the plugin, not about everything that
+// shares its directory.
 func readInstalled(dir string, b bundle) (map[string]string, error) {
 	hashes := make(map[string]string)
-	for _, name := range b.Names() {
+	for _, name := range append(b.Names(), b.Retired...) {
 		content, err := os.ReadFile(filepath.Join(dir, name))
 		if os.IsNotExist(err) {
 			continue
@@ -169,6 +171,20 @@ func readInstalled(dir string, b bundle) (map[string]string, error) {
 		hashes[name] = b.Hash(content)
 	}
 	return hashes, nil
+}
+
+// recordedFiles is what a manifest says another wrote, without retired files
+// that have since been deleted: removing a file another no longer ships is not
+// a modification.
+func recordedFiles(saved, installed map[string]string, b bundle) map[string]string {
+	kept := make(map[string]string, len(saved))
+	for name, hash := range saved {
+		if _, ok := installed[name]; !ok && slices.Contains(b.Retired, name) {
+			continue
+		}
+		kept[name] = hash
+	}
+	return kept
 }
 
 func sameHashes(a, b map[string]string) bool {

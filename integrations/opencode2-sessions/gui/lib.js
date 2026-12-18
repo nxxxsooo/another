@@ -1,0 +1,129 @@
+// Pure helpers for the Desktop /ref picker. The GUI half is plain CommonJS that
+// OpenCode Desktop loads as written, so it cannot import the TypeScript modules
+// the server and TUI parts share; src/gui.test.ts keeps these copies in step
+// with labels.ts, ref.ts and watch.ts.
+
+// Cell-width/directory-tail rules ported from Annotate's reference picker.
+const wide = /[\u1100-\u115F\u2E80-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE10-\uFE19\uFE30-\uFE6F\uFF00-\uFF60\uFFE0-\uFFE6\u{1F300}-\u{1FAFF}\u{20000}-\u{3FFFD}]/u
+const zeroWidth = /[\p{Mark}\u200D\uFE0F]/u
+const characterWidth = (c) => zeroWidth.test(c) ? 0 : wide.test(c) ? 2 : 1
+const textWidth = (text) => Array.from(text).reduce((n, c) => n + characterWidth(c), 0)
+
+function truncate(text, width, left = false) {
+  if (width <= 0) return ""
+  if (textWidth(text) <= width) return text
+  let result = "", used = 0
+  for (const c of left ? Array.from(text).reverse() : Array.from(text)) {
+    const next = characterWidth(c)
+    if (used + next > width - 1) break
+    result = left ? c + result : result + c
+    used += next
+  }
+  return left ? `…${result}` : `${result}…`
+}
+
+function directoryTail(directory, depth = 3) {
+  const separator = directory.includes("\\") && !directory.includes("/") ? "\\" : "/"
+  const parts = directory.split(/[\\/]/).filter(Boolean)
+  if (parts.length <= depth && textWidth(directory) <= 28) return directory
+  const kept = parts.slice(-depth)
+  while (kept.length > 1 && textWidth(kept.join(separator)) > 28) {
+    let widest = 0
+    for (let i = 1; i < kept.length - 1; i++) if (textWidth(kept[i]) > textWidth(kept[widest])) widest = i
+    kept.splice(widest, 1)
+  }
+  return truncate(kept.join(separator), 28, true)
+}
+
+const providers = {
+  opencode: "OpenCode", "claude-code": "Claude", codex: "Codex", pi: "Pi", agy: "agy",
+  qwen: "Qwen", cursor: "Cursor", commandcode: "Command", codem: "CodeM", hermes: "Hermes", doubao: "Doubao",
+}
+const providerName = (id) => providers[id] ?? truncate(id, 8)
+
+function parseReferenceInput(input) {
+  let query = input.trim(), all = false
+  while (/^--all(?:\s|$)/.test(query)) { all = true; query = query.replace(/^--all\s*/, "") }
+  if (/^--tui(?:\s|$)/.test(query)) throw new Error("/ref does not support --tui or inline annotation.")
+  return { query, all }
+}
+
+function checkSessions(value) {
+  if (!Array.isArray(value) || value.some(s => !s || typeof s.id !== "string" || typeof s.provider !== "string" || (s.project_path !== undefined && typeof s.project_path !== "string"))) throw new Error("Invalid another session list")
+  return value.map(s => ({ ...s, project_path: s.project_path ?? "", title: s.title ?? "" })).sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at))
+}
+
+function parseStatus(value) {
+  if (!value || typeof value !== "object") throw new Error("Invalid watch status")
+  if (!value.groups || typeof value.groups !== "object" || Array.isArray(value.groups)) throw new Error("Invalid watch status")
+  for (const members of Object.values(value.groups)) if (!Array.isArray(members) || members.some(id => typeof id !== "string")) throw new Error("Invalid watch group")
+  return value
+}
+
+const trimSeparators = (path) => path.length > 1 ? path.replace(/[\\/]+$/, "") : path
+const windowsPath = (path) => /^(?:[a-z]:[\\/]|\\\\)/i.test(path)
+
+// Mirrors format.ts scopeDirectory without node:path: sessions in the
+// conversation's directory show nothing, subdirectories their relative tail.
+function rowDirectory(directory, cwd, all) {
+  if (!directory) return ""
+  if (all) return directoryTail(directory)
+  const fold = windowsPath(cwd) ? (path) => path.replace(/\\/g, "/").toLowerCase() : (path) => path
+  const dir = trimSeparators(directory), root = trimSeparators(cwd)
+  if (fold(dir) === fold(root)) return ""
+  const prefix = fold(root).endsWith("/") ? fold(root) : fold(root) + "/"
+  if (fold(dir).startsWith(prefix)) return directoryTail(dir.slice(prefix.length))
+  return directoryTail(dir)
+}
+
+function visibleSessions(sessions, options) {
+  const words = options.filter.toLowerCase().split(/\s+/).filter(Boolean)
+  return sessions.filter(s => !(s.provider === "opencode" && s.id === options.supervisor))
+    .filter(s => !options.provider || s.provider === options.provider)
+    .filter(s => {
+      const haystack = `${s.title} ${s.id} ${s.project_path} ${providerName(s.provider)}`.toLowerCase()
+      return words.every(word => haystack.includes(word))
+    })
+}
+
+const providersOf = (sessions, supervisor) =>
+  [...new Set(sessions.filter(s => !(s.provider === "opencode" && s.id === supervisor)).map(s => s.provider))].sort()
+
+function ago(updatedAt, now) {
+  const at = Date.parse(updatedAt)
+  if (Number.isNaN(at)) return ""
+  const minutes = Math.max(0, Math.round((now - at) / 60_000))
+  if (minutes < 1) return "now"
+  if (minutes < 60) return `${minutes}m`
+  const hours = Math.round(minutes / 60)
+  if (hours < 24) return `${hours}h`
+  const days = Math.round(hours / 24)
+  if (days < 60) return `${days}d`
+  return new Date(at).toISOString().slice(0, 10)
+}
+
+// The model reads "The user quoted the following from <source>:" before the
+// quoted lines, so the source names the conversation and how to reread it.
+function referenceQuote(session, text) {
+  const title = session.title || session.id
+  return {
+    text: text.trimEnd(),
+    label: truncate(`${providerName(session.provider)} · ${title}`, 60),
+    source: `the ${providerName(session.provider)} conversation "${title}" (another context ${session.id} --provider ${session.provider})`,
+  }
+}
+
+const sessionKey = (session) => `${session.provider}:${session.id}`
+
+// The first few non-empty lines of a conversation context, each cut short, for a preview.
+function previewLines(text, count = 6, width = 160) {
+  const lines = []
+  for (const line of String(text).split(/\r?\n/)) {
+    const trimmed = line.trim()
+    if (trimmed) lines.push(truncate(trimmed, width))
+    if (lines.length >= count) break
+  }
+  return lines
+}
+
+module.exports = { previewLines, providerName, truncate, directoryTail, parseReferenceInput, checkSessions, parseStatus, rowDirectory, visibleSessions, providersOf, ago, referenceQuote, sessionKey }

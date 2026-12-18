@@ -32,7 +32,7 @@ func sessionsFiles() map[string][]byte {
 var sessionsBundle = bundle{
 	Integration: OpenCodeSessions, Plugin: plugin.PluginID,
 	Names: func() []string { return append(plugin.Names(), "runtime.ts") },
-	Files: sessionsFiles, Hash: plugin.Hash,
+	Files: sessionsFiles, Hash: plugin.Hash, Retired: plugin.Retired(),
 	Hashes: func() map[string]string {
 		hashes := map[string]string{}
 		for name, content := range sessionsFiles() {
@@ -55,7 +55,7 @@ func OpenCodeSessionsStatus(configDir string) Status {
 		status.State = StateAdoptable
 	case !ok:
 		status.State = StateForeign
-	case !sameHashes(installed, saved.Files):
+	case !sameHashes(installed, recordedFiles(saved.Files, installed, sessionsBundle)):
 		status.State = StateModified
 	case current:
 		status.State = StateCurrent

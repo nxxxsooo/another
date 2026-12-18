@@ -1,0 +1,6 @@
+id = "another-sessions"
+name = "another sessions"
+version = "1.0.0"
+contract = "1.15"
+description = "Quote or watch another agent conversation from /ref"
+capabilities = ["server-write"]
