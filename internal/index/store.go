@@ -493,13 +493,21 @@ WHERE source_rank = 1`, providerID); err != nil {
 //
 // Sessions are derived from session_sources on every scan, so a promoted child
 // becomes a child again as soon as its parent is indexed.
+//
+// A delegated session names a parent in another agent as "provider:id"
+// (see package delegation); that parent counts wherever it is indexed. It is
+// only seen once the parent's provider has been scanned, so the first scan
+// after both appear is what settles the child.
 func promoteOrphanedChildren(tx *sql.Tx, providerID string) error {
 	_, err := tx.Exec(`
 UPDATE sessions SET kind = ?
 WHERE provider = ? AND kind = ? AND COALESCE(parent_id, '') <> ''
   AND NOT EXISTS (
     SELECT 1 FROM sessions parent
-    WHERE parent.provider = sessions.provider AND parent.id = sessions.parent_id
+    WHERE (parent.provider = sessions.provider AND parent.id = sessions.parent_id)
+       OR (instr(sessions.parent_id, ':') > 0
+           AND parent.provider = substr(sessions.parent_id, 1, instr(sessions.parent_id, ':') - 1)
+           AND parent.id = substr(sessions.parent_id, instr(sessions.parent_id, ':') + 1))
   )
   AND NOT EXISTS (
     SELECT 1 FROM session_sources source

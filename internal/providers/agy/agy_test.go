@@ -227,6 +227,37 @@ func TestDiscoverFromBrainDirectory(t *testing.T) {
 	}
 }
 
+// A relay's print run is a top-level conversation to Antigravity. The marker
+// the relay put first in the prompt makes it a child of the session that
+// launched it, and the title names the task rather than the marker.
+func TestDiscoverMarksDelegatedRunsAsChildren(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("AGY_HOME", root)
+	prompt := `/plan [another:delegated parent=opencode:ses_lead]\nSurvey the repo.`
+	createSummariesDB(t, root, "row-run", "", 3, "2026-09-04 10:00:00.000000+00:00")
+	writeConversation(t, root, "row-run", prompt)
+	writeConversation(t, root, "brain-run", prompt)
+	writeConversation(t, root, "quoted", `Explain this line:\n[another:delegated parent=opencode:ses_lead]`)
+
+	sums, err := agy.New().Discover(context.Background(), provider.DiscoverOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := map[string]model.Summary{}
+	for _, sm := range sums {
+		byID[sm.ID] = sm
+	}
+	for _, id := range []string{"row-run", "brain-run"} {
+		sm := byID[id]
+		if sm.Kind != model.SessionKindSubagent || sm.ParentID != "opencode:ses_lead" || sm.Title != "Survey the repo." {
+			t.Fatalf("%s = %+v, want a delegated child titled after the task", id, sm)
+		}
+	}
+	if sm := byID["quoted"]; sm.Kind != model.SessionKindRoot || sm.ParentID != "" {
+		t.Fatalf("a session quoting the marker was classified as delegated: %+v", sm)
+	}
+}
+
 func TestLoadTranscript(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("AGY_HOME", root)

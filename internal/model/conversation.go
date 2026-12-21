@@ -71,7 +71,9 @@ type Summary struct {
 	MessageCount int       `json:"message_count"`
 	StoragePath  string    `json:"storage_path,omitempty"`
 	// Kind is "root" unless the provider marks this as a child/subagent session.
-	Kind           string `json:"kind,omitempty"`
+	Kind string `json:"kind,omitempty"`
+	// ParentID is a session of the same provider, or "provider:id" for a
+	// delegated session whose parent lives in another agent.
 	ParentID       string `json:"parent_id,omitempty"`
 	ParentArchived bool   `json:"-"`                      // an archive filter hid the native parent
 	SourceMtime    int64  `json:"source_mtime,omitempty"` // nanoseconds since Unix epoch

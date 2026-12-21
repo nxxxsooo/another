@@ -20,6 +20,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/nxxxsooo/another/internal/config"
+	"github.com/nxxxsooo/another/internal/delegation"
 	"github.com/nxxxsooo/another/internal/model"
 	"github.com/nxxxsooo/another/internal/provider"
 	"github.com/nxxxsooo/another/internal/util"
@@ -101,6 +102,24 @@ type transcriptData struct {
 	createdAt time.Time
 	updatedAt time.Time
 	migration *model.MigrationMeta
+	// delegated is set when the first prompt carries another's delegation
+	// marker; parent is the "provider:id" it names, if any.
+	delegated bool
+	parent    string
+	sawUser   bool
+}
+
+// kind classifies a session from the summaries row's own parent first: a
+// native child keeps its native parent. A top-level run another agent
+// launched is a child of the session that launched it.
+func (d transcriptData) kind(nativeParent string) (string, string) {
+	if nativeParent = strings.TrimSpace(nativeParent); nativeParent != "" {
+		return model.SessionKindSubagent, nativeParent
+	}
+	if d.delegated {
+		return model.SessionKindSubagent, d.parent
+	}
+	return model.SessionKindRoot, ""
 }
 
 func scanTranscript(ctx context.Context, path string, collect bool) (transcriptData, error) {
@@ -130,7 +149,15 @@ func scanTranscript(ctx context.Context, path string, collect bool) (transcriptD
 				return nil
 			}
 			role = model.RoleUser
-			out.picker.Note(text)
+			titleText := text
+			if !out.sawUser {
+				out.sawUser = true
+				if parent, ok := delegation.Parse(text); ok {
+					out.delegated, out.parent = true, parent
+					titleText = delegation.Task(text)
+				}
+			}
+			out.picker.Note(titleText)
 		case "PLANNER_RESPONSE":
 			if strings.TrimSpace(text) == "" {
 				return nil
@@ -293,14 +320,11 @@ FROM conversation_summaries WHERE killed = 0 ORDER BY last_modified_time DESC`)
 			if updatedAt.IsZero() {
 				updatedAt = st.ModTime()
 			}
-			kind := model.SessionKindRoot
-			if strings.TrimSpace(parentID) != "" {
-				kind = model.SessionKindSubagent
-			}
+			kind, parent := data.kind(parentID)
 			out = append(out, model.Summary{
 				ID: id, Provider: ProviderID, ProjectPath: project, Title: title,
 				CreatedAt: data.createdAt, UpdatedAt: updatedAt, MessageCount: len(data.messages),
-				StoragePath: logPath, Kind: kind, ParentID: strings.TrimSpace(parentID),
+				StoragePath: logPath, Kind: kind, ParentID: parent,
 				SourceMtime: mtime, SourceSize: size, Migration: data.migration,
 			})
 			if opts.Limit > 0 && len(out) >= opts.Limit {
@@ -398,10 +422,11 @@ func (p *Provider) summarizeTranscript(ctx context.Context, id, logPath string, 
 	if title == "" {
 		title = data.picker.TitleOr("(antigravity session)")
 	}
+	kind, parent := data.kind("")
 	return model.Summary{
 		ID: id, Provider: ProviderID, ProjectPath: p.getProjectFromConvDB(id),
 		Title: title, CreatedAt: created, UpdatedAt: updated,
-		MessageCount: len(data.messages), StoragePath: logPath, Kind: model.SessionKindRoot,
+		MessageCount: len(data.messages), StoragePath: logPath, Kind: kind, ParentID: parent,
 		SourceMtime: mtime, SourceSize: size, Migration: data.migration,
 	}, nil
 }

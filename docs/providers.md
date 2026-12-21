@@ -102,6 +102,14 @@ Short openings such as `test` still receive a policy title with a neutral topic;
 
 Child sessions stay out of the list because their parent leads back to them. When the parent is no longer indexed that reasoning fails, so such a child is listed directly; otherwise only knowing its ID would find it, which is indistinguishable from losing it. It becomes a child again as soon as its parent is indexed. A child thread that records no parent at all stays hidden: Codex's guardian threads are written that way, and they are machine assessments of a requested action rather than anyone's conversation.
 
+**Delegated runs.** A tool that runs one agent as another's worker — such as an OpenCode relay running an Antigravity print session — leaves an ordinary top-level session behind, because the worker's agent has no notion of the parent. The launcher can say so by opening the first prompt with one line:
+
+```
+[another:delegated parent=opencode:ses_123]
+```
+
+`parent` names the launching session as `provider:id` and may be omitted. A leading mode command the agent adds, such as Antigravity's `/plan`, is skipped; the marker anywhere else in a prompt means nothing. Such a session is a child of the named parent, which may belong to a different agent, and follows the rules above: hidden while the parent is indexed, listed when it is gone, and hidden without a parent. Its fallback title comes from the prompt after the marker. Antigravity reads the marker today.
+
 ## Missing directories
 
 A session whose directory no longer exists is marked as such. After a workspace is reorganized those sessions still browse and migrate, but their resume command would land on a path that is gone.

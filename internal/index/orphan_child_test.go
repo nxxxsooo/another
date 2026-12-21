@@ -79,6 +79,58 @@ func TestOrphanedChildIsListedAndReturnsToChildWhenParentAppears(t *testing.T) {
 	}
 }
 
+// A delegated run names its parent in another agent as "provider:id". That
+// parent keeps it hidden just like a same-provider parent does, and losing it
+// lists the run again.
+func TestDelegatedChildFollowsParentInAnotherProvider(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "index.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = store.Close() }()
+	now := time.Now()
+	lead := model.Summary{
+		ID: "ses_lead", Provider: "opencode", ProjectPath: "/demo", Title: "lead", UpdatedAt: now,
+		MessageCount: 3, StoragePath: "/opencode/ses_lead", SourceMtime: 1, SourceSize: 1,
+	}
+	run := model.Summary{
+		ID: "run", Provider: "agy", ProjectPath: "/demo", Title: "survey", UpdatedAt: now,
+		MessageCount: 2, StoragePath: "/agy/run.jsonl", SourceMtime: 1, SourceSize: 1,
+		Kind: model.SessionKindSubagent, ParentID: "opencode:ses_lead",
+	}
+	reconcile := func(providerID string, rows ...model.Summary) {
+		t.Helper()
+		seen := map[string]struct{}{}
+		for _, row := range rows {
+			seen[row.StoragePath] = struct{}{}
+		}
+		if err := store.reconcileProvider(providerID, rows, seen); err != nil {
+			t.Fatal(err)
+		}
+	}
+	listed := func() []model.Summary {
+		t.Helper()
+		rows, err := store.List(ListOpts{Provider: "agy"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rows
+	}
+
+	reconcile("opencode", lead)
+	reconcile("agy", run)
+	if rows := listed(); len(rows) != 0 {
+		t.Fatalf("delegated run listed beside its parent: %+v", rows)
+	}
+
+	reconcile("opencode")
+	reconcile("agy", run)
+	rows := listed()
+	if len(rows) != 1 || rows[0].ParentID != "opencode:ses_lead" {
+		t.Fatalf("run without its parent = %+v, want it listed with provenance kept", rows)
+	}
+}
+
 func TestOpenCodeArchivedParentsKeepChildrenHiddenUntilDeleted(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "opencode.db")
