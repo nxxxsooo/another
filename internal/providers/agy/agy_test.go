@@ -253,6 +253,16 @@ func TestDiscoverMarksDelegatedRunsAsChildren(t *testing.T) {
 			t.Fatalf("%s = %+v, want a delegated child titled after the task", id, sm)
 		}
 	}
+	// Load has to agree with Discover on an unnamed run, although the native
+	// preview says something else: the title policy treats a difference as a
+	// rename that happened meanwhile and leaves the run unnamed.
+	conv, err := agy.New().Load(context.Background(), provider.SessionRef{ID: "row-run"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if conv.Title != byID["row-run"].Title {
+		t.Fatalf("Load title = %q, Discover title = %q", conv.Title, byID["row-run"].Title)
+	}
 	if sm := byID["quoted"]; sm.Kind != model.SessionKindRoot || sm.ParentID != "" {
 		t.Fatalf("a session quoting the marker was classified as delegated: %+v", sm)
 	}
