@@ -385,7 +385,7 @@ another paths unlink <旧目录>
 
 重命名或移动项目后，早期会话仍指向 agent 当时记录的旧目录。`another paths` 列出这些已不存在的目录，并给出可核对的候选（同一 provider 存储目录中出现的新路径，或结尾路径段相同的现有目录）；`another paths link` 记录你的决定并重建索引投影。agent 写下的原始目录始终保留，`another paths unlink` 可随时还原。
 
-`list` 和 `search` 加上 `--json` 后会输出机器可读记录。子 agent 会话默认隐藏；加上 `--include-subagents` 可显示。
+`list` 和 `search` 加上 `--json` 后会输出机器可读记录。子 agent 会话默认隐藏；加上 `--include-subagents` 可显示。由其他工具派给 Antigravity 执行的会话，只要首条提示词带有[委派标记](docs/providers.zh.md#子会话)，也归到发起它的会话之下。
 
 Codex Guardian 审核会话按来源元数据识别，即使有原生名称也默认隐藏。ChatGPT 项目目录存在明确的本地原生映射时，浏览器显示项目名；找不到或映射有歧义时仍显示路径。项目名可搜索，JSON 摘要增加可选的 `project_label`；`project_path`、按路径筛选及原生会话记录均保持不变。
 

@@ -212,12 +212,18 @@ func (p *Provider) transcriptPath(id, hint string) (string, error) {
 	return "", provider.ErrNotFound
 }
 
+// readingVersion is part of every fingerprint. Transcripts do not change when
+// another's reading of them does, so bump it to have rows an older build
+// indexed summarized again. "delegated-1" is the delegation marker.
+const readingVersion = "delegated-1"
+
 // summaryFingerprint combines the exact transcript selected for reading with
 // the metadata row that supplies its native title, project, and lifecycle
 // state. It catches WAL-visible title changes without forcing every session to
 // refresh whenever some unrelated row in the shared summaries DB changes.
 func summaryFingerprint(st os.FileInfo, fields ...string) (int64, int64) {
 	h := fnv.New64a()
+	_, _ = h.Write([]byte(readingVersion))
 	var buf [8]byte
 	binary.LittleEndian.PutUint64(buf[:], uint64(st.ModTime().UnixNano()))
 	_, _ = h.Write(buf[:])
@@ -445,12 +451,19 @@ func (p *Provider) Load(ctx context.Context, ref provider.SessionRef) (*model.Co
 	}
 	conv := &model.Conversation{
 		ID: ref.ID, Provider: ProviderID, ProjectPath: ref.ProjectPath,
-		Title: data.picker.TitleOr("(antigravity session)"), StoragePath: logPath,
-		CreatedAt: data.createdAt, UpdatedAt: data.updatedAt, Messages: data.messages,
+		StoragePath: logPath,
+		CreatedAt:   data.createdAt, UpdatedAt: data.updatedAt, Messages: data.messages,
 		MessageCount: len(data.messages), Migration: data.migration,
 	}
-	if title := p.getStoredTitle(conv.ID); title != "" {
-		conv.Title = title
+	// Same order as Discover: the title policy compares the two, and a
+	// difference reads as someone renaming the session in between.
+	stored, preview := p.getStoredTitle(conv.ID)
+	conv.Title = stored
+	if conv.Title == "" {
+		conv.Title = data.picker.TitleOr(preview)
+	}
+	if conv.Title == "" {
+		conv.Title = "(antigravity session)"
 	}
 	if conv.ProjectPath == "" {
 		conv.ProjectPath = p.getStoredProject(conv.ID)
@@ -1053,30 +1066,36 @@ func (p *Provider) renameSummaryRow(ctx context.Context, id, title string) error
 	return nil
 }
 
-func (p *Provider) getStoredTitle(id string) string {
-	if title, err := p.annotationTitle(id); err == nil && title != "" {
-		return title
+// openExisting opens a database for reading without creating it: the driver
+// ignores mode=ro on a plain path, and an empty summaries database left behind
+// would fail every later discovery.
+func openExisting(path string) (*sql.DB, error) {
+	if _, err := os.Stat(path); err != nil {
+		return nil, err
 	}
-	db, err := sql.Open("sqlite", p.summariesDBPath()+"?mode=ro&_pragma=busy_timeout(1000)")
+	return sql.Open("sqlite", path+"?mode=ro&_pragma=busy_timeout(1000)")
+}
+
+// getStoredTitle returns the native title, and separately the preview snippet
+// Antigravity keeps for conversations it has not named.
+func (p *Provider) getStoredTitle(id string) (string, string) {
+	if title, err := p.annotationTitle(id); err == nil && title != "" {
+		return title, ""
+	}
+	db, err := openExisting(p.summariesDBPath())
 	if err != nil {
-		return ""
+		return "", ""
 	}
 	defer func() { _ = db.Close() }()
 	var title, preview sql.NullString
 	if err := db.QueryRow(`SELECT title, preview FROM conversation_summaries WHERE conversation_id = ?`, id).Scan(&title, &preview); err != nil {
-		return ""
+		return "", ""
 	}
-	if title.Valid && strings.TrimSpace(title.String) != "" {
-		return strings.TrimSpace(title.String)
-	}
-	if preview.Valid {
-		return util.FirstUserSnippet(preview.String, 80)
-	}
-	return ""
+	return strings.TrimSpace(title.String), util.FirstUserSnippet(preview.String, 80)
 }
 
 func (p *Provider) getStoredProject(id string) string {
-	db, err := sql.Open("sqlite", p.summariesDBPath()+"?mode=ro&_pragma=busy_timeout(1000)")
+	db, err := openExisting(p.summariesDBPath())
 	if err == nil {
 		defer func() { _ = db.Close() }()
 		var raw sql.NullString
@@ -1091,7 +1110,7 @@ func (p *Provider) getStoredProject(id string) string {
 
 func (p *Provider) getProjectFromConvDB(id string) string {
 	path := filepath.Join(p.root, "conversations", id+".db")
-	db, err := sql.Open("sqlite", path+"?mode=ro&_pragma=busy_timeout(1000)")
+	db, err := openExisting(path)
 	if err != nil {
 		return ""
 	}
