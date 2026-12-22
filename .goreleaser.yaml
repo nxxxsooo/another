@@ -144,21 +144,17 @@ release:
 
     ## Compatibility
 
-    - **`/ref` in OpenCode Desktop is rebuilt for OpenCode 2.6.** The
-      Desktop part is now a `plugin.toml` interface that OpenCode 2.6 or later
-      loads; the prebuilt bundle older releases installed is removed on
-      upgrade, and OpenCode 2.5 Desktop no longer gets the picker. Picking a
-      conversation opens a comment step with a short preview of it, and
-      Shift+Enter (or a row's quote button) quotes without a comment. Refresh
-      the installed plugin after upgrading with
-      `another integrations install opencode --kind recall`; Desktop then
-      asks you to enable it. The web UI does not load plugin interfaces, and
-      in Desktop `/ref` needs an existing conversation.
-    - **Known limits of the Desktop picker.** Its dialog has a fixed size
-      rather than following the window, and your comment is inserted into the
-      composer text after the quote card, not into the card's own comment
-      editor.
-    - **The terminal `/ref` is unchanged.**
+    - **Antigravity runs launched by another tool can be filed under the
+      session that launched them.** The launching tool has to opt in by
+      starting the first prompt with
+      `[another:delegated parent=<provider>:<session-id>]`; nothing changes
+      for sessions without that line. Marked runs are hidden from the default
+      list while the parent is indexed, and `--include-subagents` shows them.
+      A new run can appear in the list until its parent has been indexed too.
+      See [Child sessions](https://github.com/nxxxsooo/another/blob/main/docs/providers.md#child-sessions).
+    - **Antigravity sessions are read once more after upgrading**, so the
+      first index refresh takes a little longer. Native records are not
+      changed.
 
     Coverage gaps are documented per platform: see
     [Linux verification](https://github.com/nxxxsooo/another/blob/main/docs/linux-support.md)

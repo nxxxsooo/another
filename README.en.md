@@ -459,7 +459,7 @@ A session belongs to the directory it **started** in. Agents record their workin
 
 After a project is renamed or relocated, its earlier sessions still point at the directory the agent recorded. `another paths` lists those directories with checkable candidates — a live path that shares a provider storage folder with the missing one, or an existing directory ending in the same path segments — and `another paths link` records your decision and re-projects the index. The directory the agent wrote is kept as evidence, so `another paths unlink` restores it.
 
-`--json` makes `list` and `search` emit machine-readable records. Child agent sessions are hidden by default; `--include-subagents` includes them.
+`--json` makes `list` and `search` emit machine-readable records. Child agent sessions are hidden by default; `--include-subagents` includes them. An Antigravity run that another tool launched counts as a child of the launching session when its first prompt carries the [delegation marker](docs/providers.md#child-sessions).
 
 Codex Guardian reviews stay hidden by source metadata even when they have a native name. ChatGPT-backed project directories show their native project name in the browser when an unambiguous local mapping exists; otherwise they keep the path. Names are searchable, and JSON summaries include an optional `project_label`; `project_path`, path-based filters, and native session records remain unchanged.
 
