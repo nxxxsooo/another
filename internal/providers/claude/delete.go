@@ -5,8 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/nxxxsooo/another/internal/model"
 	"github.com/nxxxsooo/another/internal/provider"
@@ -64,6 +68,11 @@ func (p *Provider) refuseOpen(path string, sm model.Summary) error {
 		if filepath.Ext(entry.Name()) != ".json" {
 			continue
 		}
+		// The name is the pid. A record a dead process left behind, readable
+		// or not, holds nothing open.
+		if pid, err := strconv.Atoi(strings.TrimSuffix(entry.Name(), ".json")); err == nil && util.ProcessLiveness(pid) == util.ProcessGone {
+			continue
+		}
 		data, err := os.ReadFile(filepath.Join(dir, entry.Name()))
 		if os.IsNotExist(err) {
 			continue
@@ -71,6 +80,7 @@ func (p *Provider) refuseOpen(path string, sm model.Summary) error {
 		var record struct {
 			PID       int    `json:"pid"`
 			SessionID string `json:"sessionId"`
+			ProcStart string `json:"procStart"`
 		}
 		if err == nil {
 			err = json.Unmarshal(data, &record)
@@ -81,9 +91,34 @@ func (p *Provider) refuseOpen(path string, sm model.Summary) error {
 		if record.SessionID != sm.ID && (sm.ParentID == "" || record.SessionID != sm.ParentID) {
 			continue
 		}
-		if util.ProcessLiveness(record.PID) != util.ProcessGone {
+		if util.ProcessLiveness(record.PID) != util.ProcessGone && !pidReused(record.PID, record.ProcStart) {
 			return provider.Refuse(fmt.Errorf("claude: session %s is open in Claude Code (pid %d)", sm.ID, record.PID))
 		}
 	}
 	return nil
+}
+
+// pidReused reports that pid now belongs to a process other than the one that
+// wrote the record. Claude Code stores that start time as ps prints it in UTC,
+// which was checked on macOS only; anywhere else nothing is proved.
+func pidReused(pid int, recorded string) bool {
+	if runtime.GOOS != "darwin" {
+		return false
+	}
+	was, err := parseProcStart(recorded)
+	if err != nil {
+		return false
+	}
+	cmd := exec.Command("ps", "-o", "lstart=", "-p", strconv.Itoa(pid))
+	cmd.Env = []string{"TZ=UTC", "LC_ALL=C"}
+	out, err := cmd.Output()
+	if err != nil {
+		return false
+	}
+	now, err := parseProcStart(string(out))
+	return err == nil && now.Sub(was).Abs() > 2*time.Second
+}
+
+func parseProcStart(value string) (time.Time, error) {
+	return time.Parse("Mon Jan 2 15:04:05 2006", strings.Join(strings.Fields(value), " "))
 }

@@ -31,7 +31,7 @@ Both `d` and `another delete` refuse a session that may be in use:
 - the running session and its parents;
 - **OpenCode V2**: the session or any child of it with a turn running in the shared service, or when the service cannot be asked;
 - **Claude Code**: a session that a live process records as open in `sessions/<pid>.json`;
-- **Pi**, and Claude Code builds that keep no such record: a transcript written in the last 5 minutes;
+- **Pi**, and Claude Code builds that keep no such record: a transcript written in the last 5 minutes. A Pi session left open and idle for longer is not detected: Pi keeps no record of it and hides its arguments from the process list, so close it before deleting;
 - **Qwen Code, Antigravity, OMP**: a session their own lock or runtime record marks as open.
 
 Pi and Claude Code deletes also check that the indexed file still holds that session and, with symlinks followed, still sits inside the agent's store.
