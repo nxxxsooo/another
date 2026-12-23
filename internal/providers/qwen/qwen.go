@@ -718,6 +718,17 @@ func (p *Provider) locate(ref provider.SessionRef) (location, error) {
 	return found, nil
 }
 
+// deletable is locate held to the transcript that was indexed, in whichever
+// archive state Qwen Code has since moved it to.
+func (p *Provider) deletable(ref provider.SessionRef) (location, error) {
+	loc, err := p.locate(ref)
+	if err != nil {
+		return location{}, err
+	}
+	return loc, provider.RequireIndexed(p.projectsRoot(), ref.StoragePath,
+		loc.transcript(ref.ID, loc.archived), loc.transcript(ref.ID, !loc.archived))
+}
+
 func stateOf(chats, id string) (location, bool) {
 	loc := location{chats: chats}
 	for _, archived := range []bool{false, true} {
@@ -773,11 +784,11 @@ func refuseRunning(loc location, id string) error {
 func refusalFor(live util.Liveness, pid int, id, sidecar string) error {
 	switch live {
 	case util.ProcessRunning:
-		return fmt.Errorf("qwen: session %s is open in a running Qwen Code", id)
+		return provider.Refuse(fmt.Errorf("qwen: session %s is open in a running Qwen Code", id))
 	case util.ProcessUnknown:
-		return fmt.Errorf(
+		return provider.Refuse(fmt.Errorf(
 			"qwen: session %s claims a running Qwen Code (pid %d) and this platform cannot check whether it still exists; quit Qwen Code, or delete %s if it is stale",
-			id, pid, sidecar)
+			id, pid, sidecar))
 	}
 	return nil
 }
@@ -828,6 +839,14 @@ func moveIfAbsent(source, target string) {
 	_ = os.Rename(source, target)
 }
 
+func (p *Provider) PreflightDelete(_ context.Context, ref provider.SessionRef) error {
+	loc, err := p.deletable(ref)
+	if err != nil {
+		return err
+	}
+	return refuseRunning(loc, ref.ID)
+}
+
 // DeleteSession removes everything Qwen Code keys to one session: the
 // transcript in whichever state holds it, the sidecars in both, the file
 // backups the session's own edits produced, and its entry in the project's
@@ -838,7 +857,7 @@ func moveIfAbsent(source, target string) {
 // hold a session's file-history backups in memory waiting for second thoughts,
 // so the delete is exactly as final as the confirmation says it is.
 func (p *Provider) DeleteSession(_ context.Context, ref provider.SessionRef) error {
-	loc, err := p.locate(ref)
+	loc, err := p.deletable(ref)
 	if err != nil {
 		return err
 	}

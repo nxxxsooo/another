@@ -808,21 +808,36 @@ func (p *Provider) RenameSession(ctx context.Context, ref provider.SessionRef, t
 	return nil
 }
 
-func (p *Provider) DeleteSession(ctx context.Context, ref provider.SessionRef) error {
+func (p *Provider) PreflightDelete(_ context.Context, ref provider.SessionRef) error {
+	_, err := p.deletable(ref)
+	return err
+}
+
+// deletable resolves the session file a delete would remove and applies its
+// fences.
+func (p *Provider) deletable(ref provider.SessionRef) (string, error) {
 	path, err := p.resolvePath(ref)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if err := p.insideSessionsRoot(path); err != nil {
-		return err
+		return "", err
 	}
 	if _, err := os.Stat(path); os.IsNotExist(err) {
-		return provider.ErrNotFound
+		return "", provider.ErrNotFound
 	} else if err != nil {
-		return err
+		return "", err
 	}
 	if isSessionLocked(path) {
-		return fmt.Errorf("omp: refusing delete while session is open and locked: %s", path)
+		return "", provider.Refuse(fmt.Errorf("omp: refusing delete while session is open and locked: %s", path))
+	}
+	return path, nil
+}
+
+func (p *Provider) DeleteSession(ctx context.Context, ref provider.SessionRef) error {
+	path, err := p.deletable(ref)
+	if err != nil {
+		return err
 	}
 
 	sessionID := ref.ID

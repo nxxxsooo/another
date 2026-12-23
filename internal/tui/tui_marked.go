@@ -13,6 +13,7 @@ import (
 	"github.com/nxxxsooo/another/internal/model"
 	"github.com/nxxxsooo/another/internal/provider"
 	"github.com/nxxxsooo/another/internal/registry"
+	"github.com/nxxxsooo/another/internal/sessiondelete"
 )
 
 // batchFailure is one session a marked-set action could not finish. The id is
@@ -36,6 +37,8 @@ type deleteBatchDoneMsg struct {
 	done   []string
 	failed []batchFailure
 	skip   batchSkip
+	// unrecorded counts deletes that history has no entry for.
+	unrecorded int
 }
 
 type copyBatchDoneMsg struct {
@@ -282,23 +285,17 @@ func deleteMarkedCmd(ctx context.Context, reg *registry.Registry, idx *index.Sto
 				done.failed = append(done.failed, batchFailure{id: sm.ID, err: err})
 				continue
 			}
-			deleter, ok := p.(provider.SessionDeleter)
-			if !ok {
-				done.failed = append(done.failed, batchFailure{id: sm.ID, err: fmt.Errorf(txt.deleteUnsupportedFmt, p.DisplayName())})
-				continue
-			}
-			ref := provider.SessionRef{ID: sm.ID, Provider: sm.Provider, StoragePath: sm.StoragePath, ProjectPath: sm.ProjectPath}
-			entry, serr := snapshotForDelete(ctx, st, p, sm)
-			if serr != nil {
-				done.failed = append(done.failed, batchFailure{id: sm.ID, err: serr})
-				continue
-			}
-			if err := deleter.DeleteSession(ctx, ref); err != nil {
-				dropDeleteSnapshot(st, entry)
+			res, err := sessiondelete.Delete(ctx, st, idx, p, sm, false)
+			if err != nil {
+				if errors.Is(err, sessiondelete.ErrUnsupported) {
+					err = fmt.Errorf(txt.deleteUnsupportedFmt, p.DisplayName())
+				}
 				done.failed = append(done.failed, batchFailure{id: sm.ID, err: err})
 				continue
 			}
-			recordDelete(st, entry)
+			if res.Warning != "" {
+				done.unrecorded++
+			}
 			touched[sm.Provider] = true
 			done.done = append(done.done, sm.ID)
 		}
@@ -355,6 +352,9 @@ func (m modelState) onDeleteBatchDone(msg deleteBatchDoneMsg) (tea.Model, tea.Cm
 		m.status += mutedStyle.Render(fmt.Sprintf(txt.batchFailedSuffixFmt, len(msg.failed), batchFailureText(msg.failed)))
 	}
 	m.status += mutedStyle.Render(msg.skip.text())
+	if msg.unrecorded > 0 {
+		m.status += errStyle.Render(txt.historyNotRecorded)
+	}
 	return m, nil
 }
 

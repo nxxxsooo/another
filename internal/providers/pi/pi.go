@@ -857,7 +857,30 @@ func (p *Provider) insideSessionsRoot(path string) error {
 	return nil
 }
 
+// PreflightDelete checks that the indexed path still holds this session, inside
+// pi's store, and that nothing is writing it. pi leaves no liveness record, so
+// a recent write is the only sign another terminal has it open.
+func (p *Provider) PreflightDelete(_ context.Context, ref provider.SessionRef) error {
+	if err := p.insideSessionsRoot(ref.StoragePath); err != nil {
+		return fmt.Errorf("pi: refusing to delete outside sessions root: %s", ref.StoragePath)
+	}
+	if err := provider.ResolveInside(p.sessionsRoot(), ref.StoragePath); err != nil {
+		return err
+	}
+	sm, err := p.summarizeFile(ref.StoragePath)
+	if err != nil {
+		return err
+	}
+	if sm.ID != ref.ID {
+		return fmt.Errorf("pi: %s now holds session %s, not %s; nothing was deleted", ref.StoragePath, sm.ID, ref.ID)
+	}
+	return provider.RefuseRecentlyWritten(ref.StoragePath)
+}
+
 func (p *Provider) DeleteSession(ctx context.Context, ref provider.SessionRef) error {
+	if err := p.PreflightDelete(ctx, ref); err != nil {
+		return err
+	}
 	return p.CleanupWrite(ctx, provider.WriteResult{
 		SessionID: ref.ID, StoragePath: ref.StoragePath, ProjectPath: ref.ProjectPath,
 	})

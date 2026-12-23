@@ -1,6 +1,7 @@
 package journal
 
 import (
+	"sync"
 	"testing"
 	"time"
 )
@@ -64,10 +65,10 @@ func TestSnapshotsAreBoundedByCount(t *testing.T) {
 	var ids []string
 	for i := 0; i < 4; i++ {
 		e := Entry{ID: NewID(time.Now()), At: time.Now(), Action: ActionDelete, Provider: "pi", Session: "s", Revertible: true}
-		if err := s.Record(e); err != nil {
+		if err := s.SaveSnapshot(e.ID, []byte("x")); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.SaveSnapshot(e.ID, []byte("x")); err != nil {
+		if err := s.Record(e); err != nil {
 			t.Fatal(err)
 		}
 		ids = append(ids, e.ID)
@@ -140,5 +141,66 @@ func TestNewIDSortsByTime(t *testing.T) {
 	late := NewID(time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC))
 	if early >= late {
 		t.Fatalf("ids do not sort by time: %q >= %q", early, late)
+	}
+}
+
+func deleteEntry() Entry {
+	return Entry{ID: NewID(time.Now()), At: time.Now(), Action: ActionDelete, Provider: "pi", Session: "s", Revertible: true}
+}
+
+// Every Store stands for another process: they share only the directory.
+func TestConcurrentDeletesKeepEverySnapshot(t *testing.T) {
+	dir := t.TempDir()
+	entries := make([]Entry, 40)
+	var wg sync.WaitGroup
+	for i := range entries {
+		entries[i] = deleteEntry()
+		wg.Add(1)
+		go func(e Entry) {
+			defer wg.Done()
+			s := At(dir)
+			if err := s.SaveSnapshot(e.ID, []byte("x")); err != nil {
+				t.Error(err)
+				return
+			}
+			if err := s.Record(e); err != nil {
+				t.Error(err)
+			}
+		}(entries[i])
+	}
+	wg.Wait()
+	lost := 0
+	for _, e := range entries {
+		if _, ok := At(dir).LoadSnapshot(e.ID); !ok {
+			lost++
+		}
+	}
+	got, err := At(dir).Entries()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lost > 0 || len(got) != len(entries) {
+		t.Fatalf("%d snapshots lost, %d of %d entries logged", lost, len(got), len(entries))
+	}
+}
+
+func TestAFailedDeleteEvictsNothing(t *testing.T) {
+	s := At(t.TempDir())
+	s.limits = Limits{MaxSnapshots: 1, MaxAge: time.Hour, MaxEntries: 100}
+	kept := deleteEntry()
+	if err := s.SaveSnapshot(kept.ID, []byte("x")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Record(kept); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(2 * time.Millisecond)
+	failed := deleteEntry()
+	if err := s.SaveSnapshot(failed.ID, []byte("y")); err != nil {
+		t.Fatal(err)
+	}
+	s.DropSnapshot(failed.ID)
+	if _, ok := s.LoadSnapshot(kept.ID); !ok {
+		t.Fatal("a delete that never landed evicted an existing undo")
 	}
 }

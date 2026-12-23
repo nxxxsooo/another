@@ -352,6 +352,10 @@ another relocate <session-id> --to-dir ../feature-worktree --create -y
 another rename <session-id> --title "0908｜构建｜标题 策略" [--from ID]
 another rename <session-id> --auto [--dry-run]   # 交给已配置的标题 agent
 
+# 删除（走该 agent 自己的原生删除）
+# 带 --yes、--json 或没有终端时，需要 --provider 和完整 ID
+another delete <session-id>... [--provider ID] [--dry-run] [--yes] [--json] [--refresh]
+
 # 可移植备份
 another export <session-id> -o session.another.json
 another export <session-id> --format markdown -o -    # 可读的完整对话

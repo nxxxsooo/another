@@ -22,6 +22,24 @@ Antigravity 的归档就是这样一格：它的存储里根本没有归档这�
 
 撤销机会只在当前列表内有效：Another 不留自己的回收站，按 `Esc` 即刻放弃，如果 agent 已经往同一路径写了新内容，也绝不覆盖。
 
+## 用命令行删除
+
+`another delete <session-id>...` 是 `d` 的非交互形式，走同样的原生删除，记入同一份操作历史。在终端里会先列出将删除的会话并询问，只有 `y` 或 `yes` 表示同意。没有这个询问时（`--yes`、`--json` 或没有终端）必须给出 `--provider` 和完整的会话 ID，实际删除还需要 `--yes`。`--dry-run` 做同样的检查，不改动任何东西。每个会话报告为 `deleted`、`would-delete`、`refused`、`not-found` 或 `failed`；一条失败不影响其余，只要有一条没删掉，退出码就非零。删掉了但没记入历史的会话带 `warning`。
+
+`d` 和 `another delete` 都会拒绝可能正在使用的会话：
+
+- 正在运行的会话及其父会话；
+- **OpenCode V2**：该会话或任一子会话在共享服务里有正在执行的轮次，或者无法向服务查询；
+- **Claude Code**：存活进程在 `sessions/<pid>.json` 里记为打开的会话；
+- **Pi**，以及不写这种记录的 Claude Code 版本：转录在最近 5 分钟内写过。打开着但闲置更久的 Pi 会话检测不到：Pi 不留运行记录，进程列表里也看不到它的参数，删除前请先关掉；
+- **Qwen Code、Antigravity、OMP**：它们自己的锁或运行记录标明打开中的会话。
+
+删除 Pi 和 Claude Code 会话时还会检查：索引里的文件现在仍是这个会话，并且解析符号链接后仍在该 agent 的存储目录内。
+
+OpenCode 删除会话时会连同子会话一起删除。其他 agent 只删指定的那一个，留下的子会话会单独列出。
+
+历史只保留最近 50 份删除快照、30 天，所以一次删除超过 50 个 Claude Code 或 Pi 会话时，较早的快照会被挤掉，包括同一次删除里的。
+
 ## Claude Code
 
 **退出会话时更新标题**。在 `another setup` 中启用「Claude Code 标题钩子」，或运行 `another integrations install claude-code-title-policy`。钩子在后台运行标题策略，保留用 `/rename` 手工起的标题。状态、移除方式和日志位置见[钩子说明](../integrations/claude-code-title-hook/README.md)。
@@ -49,6 +67,10 @@ Antigravity 的归档就是这样一格：它的存储里根本没有归档这�
 **正在运行的会话会被拒绝**。Qwen Code 用转录旁边的 runtime sidecar 标记活着的会话，并且拒绝归档这样的会话；Another 读同一份 sidecar，归档和删除都拒绝——进程正在往这个文件追加内容，把文件从它下面挪走会丢掉正在进行的这一轮。sidecar 如果是另一台机器写的，一律按「活着」处理：本机的 pid 说明不了那边的进程。
 
 **Off-chain 标题与 `.title.json` sidecar**。即使 `custom_title` 写在不同于最新消息链的 off-chain 分支或 `.title.json` sidecar 里，Another 也会正确回读，原生改名时会同步更新对应标题状态。运行 `another integrations install qwen` 会写入后台分离执行的 `another title-policy qwen` Stop 钩子，避免后台命名阻塞交互回合。
+
+## Antigravity
+
+**改名会显示在 Agent View。** Agent View 从 `conversation_summaries.db` 的 `raw_summary` 记录里读标题，所以改名除了写标注文件和 `title` 列，也会改写记录里的两处标题。记录的其余内容逐字节保留；Another 解析不了的记录原样不动。
 
 ## Crush
 

@@ -363,7 +363,17 @@ func (p *Provider) ArchiveSession(ctx context.Context, ref provider.SessionRef, 
 	return nil
 }
 
+// PreflightDelete refuses a session indexed from another database, which may
+// hold a different copy under the same id.
+func (p *Provider) PreflightDelete(_ context.Context, ref provider.SessionRef) error {
+	indexed := strings.TrimSuffix(ref.StoragePath, "#"+ref.ID)
+	return provider.RequireIndexed(filepath.Dir(p.dbPath), indexed, p.dbPath)
+}
+
 func (p *Provider) DeleteSession(ctx context.Context, ref provider.SessionRef) error {
+	if err := p.PreflightDelete(ctx, ref); err != nil {
+		return err
+	}
 	return p.CleanupWrite(ctx, provider.WriteResult{
 		SessionID: ref.ID, StoragePath: ref.StoragePath, ProjectPath: ref.ProjectPath,
 	})

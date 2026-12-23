@@ -20,6 +20,7 @@ func deleteStub(t *testing.T, dbPath, mode string) string {
 	capture := filepath.Join(t.TempDir(), "calls")
 	script := filepath.Join(t.TempDir(), "opencode2")
 	body := "#!/bin/sh\n" +
+		"if [ \"$2\" = GET ]; then printf '{\"data\":{}}\\n'; exit 0; fi\n" +
 		"printf '%s\\n' \"$*\" >> \"$CAPTURE\"\n" +
 		"n=$(wc -l < \"$CAPTURE\")\n" +
 		"if [ \"$MODE\" = notfound ]; then printf '{\"_tag\":\"SessionNotFoundError\",\"message\":\"Session not found\"}\\n'; exit 1; fi\n" +

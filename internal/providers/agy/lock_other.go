@@ -2,7 +2,11 @@
 
 package agy
 
-import "fmt"
+import (
+	"errors"
+
+	"github.com/nxxxsooo/another/internal/provider"
+)
 
 // Deleting an existing conversation is rejected where AGY's presence lock
 // cannot yet be held for the complete mutation, because nothing here can tell a
@@ -11,8 +15,14 @@ import "fmt"
 // migration, and a rename replaces a metadata file AGY does not hold open, so
 // both stay available.
 func acquireConversationLock(string) (func() error, bool, error) {
-	return nil, false, fmt.Errorf("agy: changing an existing conversation is not supported on this platform")
+	return nil, false, errUnsupportedPlatform
 }
+
+func probeConversationLock(string) (bool, error) { return false, errUnsupportedPlatform }
+
+func writableDir(string) error { return errUnsupportedPlatform }
+
+var errUnsupportedPlatform = provider.Refuse(errors.New("agy: changing an existing conversation is not supported on this platform"))
 
 // describeLockHolder has nothing to report where the lock itself is unavailable.
 func describeLockHolder(string) string { return "" }

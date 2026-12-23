@@ -34,10 +34,19 @@ func New() *Provider {
 	oldV2 := config.EnvRootOrDefault("OPENCODE2_DB_PATH", filepath.Join(root, "opencode", "opencode2.db"))
 	opencode := config.EnvOrDefault("OPENCODE_COMMAND", "opencode")
 	opencode2 := config.EnvOrDefault("OPENCODE2_COMMAND", "opencode2")
+	primary := v2.NewAt(standard, opencode)
+	v1 := legacy.NewAt(standard, opencode)
+	isolated := v2.NewAt(oldV2, opencode2)
+	// A running session held by one store is out of reach of a delete in
+	// another.
+	elsewhere := func(ctx context.Context, id string) bool {
+		return primary.HasSession(ctx, id) || v1.HasSession(ctx, id) || isolated.HasSession(ctx, id)
+	}
+	primary.Elsewhere, v1.Elsewhere, isolated.Elsewhere = elsewhere, elsewhere, elsewhere
 	return &Provider{backends: []backend{
-		{p: v2.NewAt(standard, opencode), path: standard, v2: true, primary: true, command: opencode},
-		{p: legacy.NewAt(standard, opencode), path: standard, command: opencode},
-		{p: v2.NewAt(oldV2, opencode2), path: oldV2, v2: true, command: opencode2},
+		{p: primary, path: standard, v2: true, primary: true, command: opencode},
+		{p: v1, path: standard, command: opencode},
+		{p: isolated, path: oldV2, v2: true, command: opencode2},
 	}}
 }
 
@@ -109,16 +118,23 @@ func (p *Provider) Discover(ctx context.Context, opts provider.DiscoverOpts) ([]
 	return out, nil
 }
 
+// splitStorage separates the database path from the session fragment after it.
+// The path may hold "#" itself, so the fragment is what follows the last one.
+func splitStorage(path string) (file, fragment string) {
+	i := strings.LastIndex(path, "#")
+	if i < 0 || strings.ContainsAny(path[i:], `/\`) {
+		return path, ""
+	}
+	return path[:i], path[i+1:]
+}
+
 func storageFile(path string) string {
-	file, _, _ := strings.Cut(path, "#")
+	file, _ := splitStorage(path)
 	return filepath.Clean(file)
 }
 
 func storageGeneration(path string) string {
-	_, tail, ok := strings.Cut(path, "#")
-	if !ok {
-		return ""
-	}
+	_, tail := splitStorage(path)
 	if strings.HasPrefix(tail, "v1:") {
 		return "v1"
 	}
@@ -153,6 +169,28 @@ func (p *Provider) backendFor(ref provider.SessionRef) (backend, error) {
 		}
 	}
 	return backend{}, provider.ErrNotFound
+}
+
+// boundBackend is backendFor for a change to an existing session: it stays with
+// the store the session was indexed from. The same id in another store is a
+// different copy, so a store that is gone or no longer holds the session is not
+// found rather than looked for elsewhere.
+func (p *Provider) boundBackend(ctx context.Context, ref provider.SessionRef) (backend, error) {
+	if ref.StoragePath == "" {
+		return p.backendFor(ref)
+	}
+	want, generation := storageFile(ref.StoragePath), storageGeneration(ref.StoragePath)
+	for _, b := range p.backends {
+		if filepath.Clean(b.path) != want || generation == "v1" && b.v2 || generation == "v2" && !b.v2 {
+			continue
+		}
+		if store, ok := b.p.(interface {
+			HasSession(context.Context, string) bool
+		}); ok && store.HasSession(ctx, ref.ID) {
+			return b, nil
+		}
+	}
+	return backend{}, fmt.Errorf("OpenCode session %s is no longer in %s: %w", ref.ID, want, provider.ErrNotFound)
 }
 
 func (p *Provider) writeBackend() (backend, error) {
@@ -248,7 +286,7 @@ func (p *Provider) Capabilities(ref provider.SessionRef) provider.SessionCapabil
 }
 
 func (p *Provider) RenameSession(ctx context.Context, ref provider.SessionRef, title string) error {
-	b, err := p.backendFor(ref)
+	b, err := p.boundBackend(ctx, ref)
 	if err != nil {
 		return err
 	}
@@ -263,7 +301,7 @@ func (p *Provider) RenameSession(ctx context.Context, ref provider.SessionRef, t
 }
 
 func (p *Provider) ArchiveSession(ctx context.Context, ref provider.SessionRef, archived bool) error {
-	b, err := p.backendFor(ref)
+	b, err := p.boundBackend(ctx, ref)
 	if err != nil {
 		return err
 	}
@@ -277,8 +315,22 @@ func (p *Provider) ArchiveSession(ctx context.Context, ref provider.SessionRef, 
 	return a.ArchiveSession(ctx, ref, archived)
 }
 
+func (p *Provider) PreflightDelete(ctx context.Context, ref provider.SessionRef) error {
+	b, err := p.boundBackend(ctx, ref)
+	if err != nil {
+		return err
+	}
+	if !commandAvailable(b.command) {
+		return fmt.Errorf("this OpenCode session needs %s for deletion, but that command is not installed", b.command)
+	}
+	if d, ok := b.p.(provider.DeletePreflighter); ok {
+		return d.PreflightDelete(ctx, ref)
+	}
+	return nil
+}
+
 func (p *Provider) DeleteSession(ctx context.Context, ref provider.SessionRef) error {
-	b, err := p.backendFor(ref)
+	b, err := p.boundBackend(ctx, ref)
 	if err != nil {
 		return err
 	}
@@ -309,7 +361,7 @@ func (p *Provider) SupportsRelocate(mode provider.RelocateMode) bool {
 }
 
 func (p *Provider) RelocateSession(ctx context.Context, ref provider.SessionRef, opts provider.RelocateOpts) (*provider.RelocateResult, error) {
-	b, err := p.backendFor(ref)
+	b, err := p.boundBackend(ctx, ref)
 	if err != nil {
 		return nil, err
 	}
