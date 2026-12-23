@@ -725,7 +725,7 @@ func (p *Provider) presencePath(id string) string {
 
 func (p *Provider) acquireLifecycleLock(id string) (func() error, error) {
 	if os.Getenv("ANTIGRAVITY_CONVERSATION_ID") == id {
-		return nil, fmt.Errorf("agy: conversation %s is currently active: it is the conversation this process is running inside", id)
+		return nil, provider.Active(fmt.Errorf("agy: conversation %s is currently active: it is the conversation this process is running inside", id))
 	}
 	path := p.presencePath(id)
 	release, active, err := acquireConversationLock(path)
@@ -733,7 +733,7 @@ func (p *Provider) acquireLifecycleLock(id string) (func() error, error) {
 		return nil, fmt.Errorf("agy: acquire conversation lock: %w", err)
 	}
 	if active {
-		return nil, fmt.Errorf("agy: conversation %s is currently active: %s", id, activeHolderText(path))
+		return nil, provider.Active(fmt.Errorf("agy: conversation %s is currently active: %s", id, activeHolderText(path)))
 	}
 	return release, nil
 }

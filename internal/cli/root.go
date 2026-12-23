@@ -141,6 +141,7 @@ func (a *App) Root() *cobra.Command {
 	root.AddCommand(a.resumeCmd())
 	root.AddCommand(a.relocateCmd())
 	root.AddCommand(a.renameCmd())
+	root.AddCommand(a.deleteCmd())
 	root.AddCommand(a.searchCmd())
 	root.AddCommand(a.tuiCmd())
 	root.AddCommand(a.updateCmd())

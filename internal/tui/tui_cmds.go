@@ -15,6 +15,7 @@ import (
 	"github.com/nxxxsooo/another/internal/model"
 	"github.com/nxxxsooo/another/internal/provider"
 	"github.com/nxxxsooo/another/internal/registry"
+	"github.com/nxxxsooo/another/internal/sessiondelete"
 	"github.com/nxxxsooo/another/internal/titler"
 	"github.com/nxxxsooo/another/internal/util"
 )
@@ -630,39 +631,19 @@ func deleteSessionCmd(ctx context.Context, reg *registry.Registry, idx *index.St
 		if err != nil {
 			return deleteDoneMsg{providerID: sm.Provider, title: sm.Title, err: err}
 		}
-		deleter, ok := p.(provider.SessionDeleter)
-		if !ok {
-			return deleteDoneMsg{providerID: sm.Provider, title: sm.Title, err: fmt.Errorf("%s does not support deletion", p.DisplayName())}
-		}
-		ref := provider.SessionRef{ID: sm.ID, Provider: sm.Provider, StoragePath: sm.StoragePath, ProjectPath: sm.ProjectPath}
-		// Capture the bytes before the destructive step so the delete can be
-		// reversed from the history overlay after another exits.
-		st := openJournal()
-		entry, err := snapshotForDelete(ctx, st, p, sm)
-		if err != nil {
-			return deleteDoneMsg{providerID: sm.Provider, title: sm.Title, entryID: entry.ID, err: err}
-		}
 		// Prefer the reversible path where the provider owns the session's
 		// bytes. Where it does not, the delete stays exactly as final as the
 		// confirmation said it was.
-		var restore provider.SessionRestore
-		if reversible, ok := p.(provider.ReversibleSessionDeleter); ok {
-			restore, err = reversible.DeleteSessionReversibly(ctx, ref)
-			if err != nil {
-				dropDeleteSnapshot(st, entry)
-				return deleteDoneMsg{providerID: sm.Provider, title: sm.Title, entryID: entry.ID, err: err}
-			}
-		} else if err := deleter.DeleteSession(ctx, ref); err != nil {
-			dropDeleteSnapshot(st, entry)
-			return deleteDoneMsg{providerID: sm.Provider, title: sm.Title, entryID: entry.ID, err: err}
+		res, err := sessiondelete.Delete(ctx, openJournal(), idx, p, sm, true)
+		if err != nil {
+			return deleteDoneMsg{providerID: sm.Provider, title: sm.Title, entryID: res.EntryID, err: err}
 		}
-		recordDelete(st, entry)
 		_, err = index.UpdateIncremental(ctx, reg, idx, sm.Provider)
 		counts, _ := idx.CountByProvider()
 		if err != nil {
 			err = fmt.Errorf("session deleted, but index refresh failed: %w", err)
 		}
-		return deleteDoneMsg{providerID: sm.Provider, title: sm.Title, counts: counts, err: err, restore: restore, entryID: entry.ID}
+		return deleteDoneMsg{providerID: sm.Provider, title: sm.Title, counts: counts, err: err, restore: res.Restore, entryID: res.EntryID}
 	}
 }
 

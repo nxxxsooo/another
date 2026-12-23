@@ -22,6 +22,14 @@ It depends on who owns the session, and the confirmation says which case you are
 
 The offer lasts only as long as the list. `another` keeps no trash directory of its own, `Esc` gives it up on the spot, and a path the agent has since written to again is never overwritten.
 
+## Deleting from the command line
+
+`another delete <session-id>...` is the non-interactive form of `d`, with the same native delete and the same action history. In a terminal it asks first; anywhere else, and with `--json`, it needs `--yes`. `--dry-run` reports what would go. Each session is reported as `deleted`, `would-delete`, `refused`, `not-found`, or `failed`; one failure does not stop the rest, and the exit status is non-zero if any was not deleted. The running session and its parents are refused.
+
+OpenCode deletes a session's child sessions along with it. Other agents remove only the session named, and a child they leave behind is listed on its own.
+
+History keeps the newest 50 delete snapshots for 30 days, so deleting more than 50 Claude Code or Pi sessions at once evicts the earlier ones, including ones from the same run.
+
 ## Claude Code
 
 **Titles update at session exit.** Enable **Claude Code title hook** in `another setup` or run `another integrations install claude-code-title-policy`. The hook runs the title policy in the background and preserves titles set with `/rename`. See the [hook guide](../integrations/claude-code-title-hook/README.md) for status, removal, and logs.

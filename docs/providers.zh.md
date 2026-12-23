@@ -22,6 +22,14 @@ Antigravity 的归档就是这样一格：它的存储里根本没有归档这�
 
 撤销机会只在当前列表内有效：Another 不留自己的回收站，按 `Esc` 即刻放弃，如果 agent 已经往同一路径写了新内容，也绝不覆盖。
 
+## 用命令行删除
+
+`another delete <session-id>...` 是 `d` 的非交互形式，走同样的原生删除，记入同一份操作历史。在终端里会先确认；其他环境以及使用 `--json` 时需要 `--yes`。`--dry-run` 只报告将删除什么。每个会话报告为 `deleted`、`would-delete`、`refused`、`not-found` 或 `failed`；一条失败不影响其余，只要有一条没删掉，退出码就非零。正在运行的会话及其父会话会被拒绝。
+
+OpenCode 删除会话时会连同子会话一起删除。其他 agent 只删指定的那一个，留下的子会话会单独列出。
+
+历史只保留最近 50 份删除快照、30 天，所以一次删除超过 50 个 Claude Code 或 Pi 会话时，较早的快照会被挤掉，包括同一次删除里的。
+
 ## Claude Code
 
 **退出会话时更新标题**。在 `another setup` 中启用「Claude Code 标题钩子」，或运行 `another integrations install claude-code-title-policy`。钩子在后台运行标题策略，保留用 `/rename` 手工起的标题。状态、移除方式和日志位置见[钩子说明](../integrations/claude-code-title-hook/README.md)。

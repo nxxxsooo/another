@@ -773,11 +773,11 @@ func refuseRunning(loc location, id string) error {
 func refusalFor(live util.Liveness, pid int, id, sidecar string) error {
 	switch live {
 	case util.ProcessRunning:
-		return fmt.Errorf("qwen: session %s is open in a running Qwen Code", id)
+		return provider.Active(fmt.Errorf("qwen: session %s is open in a running Qwen Code", id))
 	case util.ProcessUnknown:
-		return fmt.Errorf(
+		return provider.Active(fmt.Errorf(
 			"qwen: session %s claims a running Qwen Code (pid %d) and this platform cannot check whether it still exists; quit Qwen Code, or delete %s if it is stale",
-			id, pid, sidecar)
+			id, pid, sidecar))
 	}
 	return nil
 }

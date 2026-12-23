@@ -1124,19 +1124,7 @@ func (m modelState) selectedSessionCapabilities() sessionCapabilities {
 
 func capabilitiesFor(p provider.Provider, sm model.Summary) provider.SessionCapabilities {
 	ref := provider.SessionRef{ID: sm.ID, Provider: sm.Provider, StoragePath: sm.StoragePath, ProjectPath: sm.ProjectPath}
-	if dynamic, ok := p.(provider.SessionCapabilityProvider); ok {
-		return dynamic.Capabilities(ref)
-	}
-	var caps provider.SessionCapabilities
-	_, caps.Rename = p.(provider.SessionRenamer)
-	_, caps.Archive = p.(provider.SessionArchiver)
-	_, caps.Delete = p.(provider.SessionDeleter)
-	_, caps.ReversibleDelete = p.(provider.ReversibleSessionDeleter)
-	if relocator, ok := p.(provider.SessionRelocator); ok {
-		caps.RelocateFork = relocator.SupportsRelocate(provider.RelocateFork)
-		caps.RelocateMove = relocator.SupportsRelocate(provider.RelocateMove)
-	}
-	return caps
+	return provider.Capabilities(p, ref)
 }
 
 func isCurrentSession(sm model.Summary) bool { return provider.IsCurrentSession(sm) }
