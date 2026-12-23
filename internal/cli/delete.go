@@ -33,6 +33,7 @@ type deleteResult struct {
 	Title    string `json:"title"`
 	Status   string `json:"status"`
 	Error    string `json:"error,omitempty"`
+	Warning  string `json:"warning,omitempty"`
 }
 
 func (r *deleteResult) fail(err error) {
@@ -40,7 +41,7 @@ func (r *deleteResult) fail(err error) {
 	case errors.Is(err, provider.ErrNotFound):
 		r.Status = deleteStatusNotFound
 	case errors.Is(err, sessiondelete.ErrUnsupported), errors.Is(err, sessiondelete.ErrRunning),
-		errors.Is(err, provider.ErrSessionActive):
+		errors.Is(err, provider.ErrRefused):
 		r.Status = deleteStatusRefused
 	default:
 		r.Status = deleteStatusFailed
@@ -62,7 +63,9 @@ func (a *App) deleteCmd() *cobra.Command {
 		Short: "Delete sessions from their agent's own store",
 		Long: "Delete sessions through the agent's native delete — the same operation d\n" +
 			"performs in the TUI, recorded in the same action history. An agent with no\n" +
-			"native delete is refused, and so is the session this process is running in.\n\n" +
+			"native delete is refused, and so is the session this process is running in.\n" +
+			"Without a confirmation prompt (--yes, --json, or no terminal) it needs\n" +
+			"--provider and full session ids.\n\n" +
 			"One failure does not stop the rest; the exit status is non-zero if any\n" +
 			"session was not deleted.",
 		Args: cobra.MinimumNArgs(1),
@@ -71,6 +74,13 @@ func (a *App) deleteCmd() *cobra.Command {
 			interactive := !asJSON && stdinIsTerminal()
 			if !dryRun && !yes && !interactive {
 				return fmt.Errorf("pass --yes to delete non-interactively")
+			}
+			// Nobody reads the resolved list here, so the id given has to say
+			// exactly what goes: a short id that is ambiguous across agents can
+			// look unique in a stale index.
+			unattended := yes || !interactive
+			if unattended && from == "" {
+				return fmt.Errorf("pass --provider to delete non-interactively")
 			}
 			if err := a.ensureIndex(ctx, from, refresh); err != nil {
 				return err
@@ -90,13 +100,18 @@ func (a *App) deleteCmd() *cobra.Command {
 					targets = append(targets, t)
 					continue
 				}
+				if unattended && sm.ID != id {
+					t.result.fail(provider.Refuse(fmt.Errorf("%q is not a full session id; non-interactive delete needs the whole id", id)))
+					targets = append(targets, t)
+					continue
+				}
 				key := sm.Provider + "\x00" + sm.ID
 				if seen[key] {
 					continue
 				}
 				seen[key] = true
 				t.result = deleteResult{ID: sm.ID, Provider: sm.Provider, Title: sm.Title}
-				if err := sessiondelete.Check(a.Index, p, *sm); err != nil {
+				if err := sessiondelete.Check(ctx, a.Index, p, *sm); err != nil {
 					t.result.fail(err)
 				} else {
 					t.session, t.agent = sm, p
@@ -112,9 +127,7 @@ func (a *App) deleteCmd() *cobra.Command {
 					}
 				}
 				fmt.Fprintf(os.Stderr, "Delete %d session(s)? [y/N] ", eligible)
-				var answer string
-				_, _ = fmt.Scanln(&answer)
-				if strings.ToLower(strings.TrimSpace(answer)) != "y" {
+				if !readYes() {
 					fmt.Println("cancelled")
 					return nil
 				}
@@ -132,10 +145,12 @@ func (a *App) deleteCmd() *cobra.Command {
 				case dryRun:
 					t.result.Status = deleteStatusWouldDelete
 				default:
-					if _, err := sessiondelete.Delete(ctx, st, a.Index, t.agent, *t.session, false); err != nil {
+					res, err := sessiondelete.Delete(ctx, st, a.Index, t.agent, *t.session, false)
+					if err != nil {
 						t.result.fail(err)
 						continue
 					}
+					t.result.Warning = res.Warning
 					t.result.Status = deleteStatusDeleted
 					touched[t.session.Provider] = true
 				}
@@ -181,8 +196,8 @@ func printDeleteResults(results []deleteResult, asJSON bool) error {
 	fmt.Fprintln(w, "STATUS\tID\tPROVIDER\tTITLE")
 	for _, r := range results {
 		detail := util.TruncateRunes(r.Title, 50)
-		if r.Error != "" {
-			detail = strings.TrimSpace(detail + " — " + r.Error)
+		if note := r.Error + r.Warning; note != "" {
+			detail = strings.TrimSpace(detail + " — " + note)
 		}
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", r.Status, r.ID, r.Provider, detail)
 	}

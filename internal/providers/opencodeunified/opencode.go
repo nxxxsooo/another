@@ -34,10 +34,19 @@ func New() *Provider {
 	oldV2 := config.EnvRootOrDefault("OPENCODE2_DB_PATH", filepath.Join(root, "opencode", "opencode2.db"))
 	opencode := config.EnvOrDefault("OPENCODE_COMMAND", "opencode")
 	opencode2 := config.EnvOrDefault("OPENCODE2_COMMAND", "opencode2")
+	primary := v2.NewAt(standard, opencode)
+	v1 := legacy.NewAt(standard, opencode)
+	isolated := v2.NewAt(oldV2, opencode2)
+	// A running session held by one store is out of reach of a delete in
+	// another.
+	elsewhere := func(ctx context.Context, id string) bool {
+		return primary.HasSession(ctx, id) || v1.HasSession(ctx, id) || isolated.HasSession(ctx, id)
+	}
+	primary.Elsewhere, v1.Elsewhere, isolated.Elsewhere = elsewhere, elsewhere, elsewhere
 	return &Provider{backends: []backend{
-		{p: v2.NewAt(standard, opencode), path: standard, v2: true, primary: true, command: opencode},
-		{p: legacy.NewAt(standard, opencode), path: standard, command: opencode},
-		{p: v2.NewAt(oldV2, opencode2), path: oldV2, v2: true, command: opencode2},
+		{p: primary, path: standard, v2: true, primary: true, command: opencode},
+		{p: v1, path: standard, command: opencode},
+		{p: isolated, path: oldV2, v2: true, command: opencode2},
 	}}
 }
 
@@ -275,6 +284,20 @@ func (p *Provider) ArchiveSession(ctx context.Context, ref provider.SessionRef, 
 		return fmt.Errorf("OpenCode archive: this OpenCode V2 session needs %s, but that command is not installed", b.command)
 	}
 	return a.ArchiveSession(ctx, ref, archived)
+}
+
+func (p *Provider) PreflightDelete(ctx context.Context, ref provider.SessionRef) error {
+	b, err := p.backendFor(ref)
+	if err != nil {
+		return err
+	}
+	if !commandAvailable(b.command) {
+		return fmt.Errorf("this OpenCode session needs %s for deletion, but that command is not installed", b.command)
+	}
+	if d, ok := b.p.(provider.DeletePreflighter); ok {
+		return d.PreflightDelete(ctx, ref)
+	}
+	return nil
 }
 
 func (p *Provider) DeleteSession(ctx context.Context, ref provider.SessionRef) error {

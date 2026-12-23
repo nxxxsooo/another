@@ -24,6 +24,8 @@ const ProviderID = "opencode"
 type Provider struct {
 	dbPath  string
 	command string
+	// Elsewhere reports whether another OpenCode store holds a session.
+	Elsewhere func(context.Context, string) bool
 }
 
 func New() *Provider {
@@ -540,6 +542,9 @@ func (p *Provider) ArchiveSession(ctx context.Context, ref provider.SessionRef, 
 }
 
 func (p *Provider) DeleteSession(ctx context.Context, ref provider.SessionRef) error {
+	if err := p.PreflightDelete(ctx, ref); err != nil {
+		return err
+	}
 	return p.deleteWithCLI(ctx, ref.ID)
 }
 

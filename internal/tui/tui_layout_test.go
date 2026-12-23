@@ -1069,6 +1069,10 @@ func TestDeleteRemovesPiSourceAndIndexRecord(t *testing.T) {
 		t.Fatalf("fixture was not indexed: count=%d", n)
 	}
 
+	old := time.Now().Add(-2 * provider.RecentWrite)
+	if err := os.Chtimes(write.StoragePath, old, old); err != nil {
+		t.Fatal(err)
+	}
 	cmd := deleteSessionCmd(context.Background(), reg, idx, model.Summary{
 		ID: write.SessionID, Provider: "pi", ProjectPath: write.ProjectPath, StoragePath: write.StoragePath, Title: "delete me",
 	})

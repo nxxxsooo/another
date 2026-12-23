@@ -597,7 +597,7 @@ func TestDeleteUsesOfficialAPI(t *testing.T) {
 	path := fixtureDB(t)
 	capture := filepath.Join(t.TempDir(), "args")
 	script := filepath.Join(t.TempDir(), "opencode2")
-	body := "#!/bin/sh\nprintf '%s\\n' \"$*\" > \"$CAPTURE\"\n"
+	body := "#!/bin/sh\nif [ \"$2\" = GET ]; then printf '{\"data\":{}}\\n'; exit 0; fi\nprintf '%s\\n' \"$*\" > \"$CAPTURE\"\n"
 	if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -634,7 +634,7 @@ func dropFixtureSession(t *testing.T, path string) {
 func TestDeleteReportsARefusalTheCLIHides(t *testing.T) {
 	path := fixtureDB(t)
 	script := filepath.Join(t.TempDir(), "opencode2")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+	if err := os.WriteFile(script, []byte("#!/bin/sh\nif [ \"$2\" = GET ]; then printf '{\"data\":{}}\\n'; exit 0; fi\nexit 0\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("OPENCODE2_DB_PATH", path)
@@ -656,7 +656,7 @@ func TestDeleteRestoresAMissingDirectoryAndWithdrawsItAgain(t *testing.T) {
 	storeDirectory(t, path, "ses_fixture", dir)
 	capture := filepath.Join(t.TempDir(), "seen")
 	script := filepath.Join(t.TempDir(), "opencode2")
-	body := "#!/bin/sh\n[ -d \"$SESSION_DIR\" ] && printf present > \"$CAPTURE\" || printf missing > \"$CAPTURE\"\n"
+	body := "#!/bin/sh\nif [ \"$2\" = GET ]; then printf '{\"data\":{}}\\n'; exit 0; fi\n[ -d \"$SESSION_DIR\" ] && printf present > \"$CAPTURE\" || printf missing > \"$CAPTURE\"\n"
 	if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -668,7 +668,13 @@ func TestDeleteRestoresAMissingDirectoryAndWithdrawsItAgain(t *testing.T) {
 	// staged: the row has to still be there when another reads the session's
 	// directory, and gone by the time it confirms the deletion.
 	go func() {
-		time.Sleep(150 * time.Millisecond)
+		// Not before the delete call has seen the directory.
+		for i := 0; i < 500; i++ {
+			if data, _ := os.ReadFile(capture); len(data) > 0 {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
 		db, err := sql.Open("sqlite", path)
 		if err != nil {
 			return
@@ -711,7 +717,7 @@ func TestDeleteLeavesDirectoriesItDidNotCreate(t *testing.T) {
 	}
 	storeDirectory(t, path, "ses_fixture", dir)
 	script := filepath.Join(t.TempDir(), "opencode2")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+	if err := os.WriteFile(script, []byte("#!/bin/sh\nif [ \"$2\" = GET ]; then printf '{\"data\":{}}\\n'; exit 0; fi\nexit 0\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("OPENCODE2_DB_PATH", path)

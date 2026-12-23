@@ -60,7 +60,7 @@ func exists(f *fakeProvider, id string) bool {
 
 func TestDeleteSeveralSessions(t *testing.T) {
 	app, alpha, _ := deleteApp(t)
-	out := mustRun(t, app, "delete", "alpha-one", "alpha-two", "alpha-one", "--yes", "--json")
+	out := mustRun(t, app, "delete", "alpha-one", "alpha-two", "alpha-one", "--provider", "alpha", "--yes", "--json")
 	got := deleteStatuses(t, out)
 	if len(got) != 2 || got["alpha-one"].Status != "deleted" || got["alpha-two"].Status != "deleted" {
 		t.Fatalf("results = %+v", got)
@@ -82,7 +82,7 @@ func TestDeleteSeveralSessions(t *testing.T) {
 
 func TestDeleteDryRunDeletesNothing(t *testing.T) {
 	app, alpha, _ := deleteApp(t)
-	out := mustRun(t, app, "delete", "alpha-one", "--dry-run")
+	out := mustRun(t, app, "delete", "alpha-one", "--dry-run", "--provider", "alpha")
 	wantContains(t, out, "would-delete", "alpha-one", "title of alpha-one")
 	if !exists(alpha.fakeProvider, "alpha-one") {
 		t.Fatal("dry run deleted the session")
@@ -101,10 +101,13 @@ func TestDeleteNeedsYesWhenNonInteractive(t *testing.T) {
 func TestDeleteRefusesUnsupportedAndRunningSessions(t *testing.T) {
 	app, alpha, beta := deleteApp(t)
 	t.Setenv("CLAUDE_SESSION_ID", "alpha-one")
-	alpha.fail["alpha-two"] = provider.Active(errors.New("open elsewhere"))
-	out, err := run(t, app, "delete", "alpha-one", "alpha-two", "beta-one", "--yes", "--json")
-	wantErr(t, err, "3 of 3")
+	alpha.fail["alpha-two"] = provider.Refuse(errors.New("open elsewhere"))
+	out, err := run(t, app, "delete", "alpha-one", "alpha-two", "--provider", "alpha", "--yes", "--json")
+	wantErr(t, err, "2 of 2")
 	got := deleteStatuses(t, out)
+	out, err = run(t, app, "delete", "beta-one", "--provider", "beta", "--yes", "--json")
+	wantErr(t, err, "1 of 1")
+	got["beta-one"] = deleteStatuses(t, out)["beta-one"]
 	for _, id := range []string{"alpha-one", "alpha-two", "beta-one"} {
 		if got[id].Status != "refused" || got[id].Error == "" {
 			t.Fatalf("%s = %+v", id, got[id])
@@ -129,5 +132,81 @@ func TestDeleteContinuesPastFailures(t *testing.T) {
 	}
 	if exists(alpha.fakeProvider, "alpha-two") {
 		t.Fatal("the session after a failure was not deleted")
+	}
+}
+
+func TestDeleteUnattendedNeedsProviderAndFullID(t *testing.T) {
+	app, alpha, _ := deleteApp(t)
+	_, err := run(t, app, "delete", "alpha-one", "--yes")
+	wantErr(t, err, "--provider")
+	out, err := run(t, app, "delete", "alpha-thr", "--provider", "alpha", "--yes", "--json")
+	wantErr(t, err, "1 of 1")
+	if got := deleteStatuses(t, out)["alpha-thr"]; got.Status != "refused" || !strings.Contains(got.Error, "full session id") {
+		t.Fatalf("result = %+v", got)
+	}
+	if !exists(alpha.fakeProvider, "alpha-one") || !exists(alpha.fakeProvider, "alpha-three") {
+		t.Fatal("an unattended delete took a session it was not given in full")
+	}
+}
+
+func TestDeletePromptTakesOnlyAPlainYes(t *testing.T) {
+	app, alpha, _ := deleteApp(t)
+	old := stdinIsTerminal
+	stdinIsTerminal = func() bool { return true }
+	t.Cleanup(func() { stdinIsTerminal = old })
+	answer := func(line string) {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), "answer")
+		if err := os.WriteFile(path, []byte(line), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		f, err := os.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = f.Close() })
+		os.Stdin = f
+		mustRun(t, app, "delete", "alpha-one")
+	}
+	answer("y no do not delete\n")
+	if !exists(alpha.fakeProvider, "alpha-one") {
+		t.Fatal("a sentence starting with y deleted the session")
+	}
+	answer("yes\n")
+	if exists(alpha.fakeProvider, "alpha-one") {
+		t.Fatal("yes did not delete")
+	}
+}
+
+func TestDeleteWarnsWhenHistoryIsNotRecorded(t *testing.T) {
+	app, alpha, _ := deleteApp(t)
+	// A file where the history directory belongs.
+	if err := os.MkdirAll(config.CacheDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(config.CacheDir(), "history"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out := mustRun(t, app, "delete", "alpha-one", "--provider", "alpha", "--yes", "--json")
+	got := deleteStatuses(t, out)["alpha-one"]
+	if got.Status != "deleted" || !strings.Contains(got.Warning, "history was not recorded") || exists(alpha.fakeProvider, "alpha-one") {
+		t.Fatalf("result = %+v", got)
+	}
+}
+
+type preflightProvider struct{ deletingProvider }
+
+func (p preflightProvider) PreflightDelete(context.Context, provider.SessionRef) error {
+	return provider.Refuse(errors.New("open in another terminal"))
+}
+
+func TestDeleteDryRunAsksTheProvider(t *testing.T) {
+	alpha := deletingProvider{fakeProvider: newFake(t, "alpha"), fail: map[string]error{}}
+	alpha.seed(t, sampleConversation("alpha-one", t.TempDir(), "busy"))
+	app := newTestApp(t, preflightProvider{alpha})
+	out, err := run(t, app, "delete", "alpha-one", "--dry-run", "--provider", "alpha", "--json")
+	wantErr(t, err, "1 of 1")
+	if got := deleteStatuses(t, out)["alpha-one"]; got.Status != "refused" {
+		t.Fatalf("dry run = %+v, want refused", got)
 	}
 }

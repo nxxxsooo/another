@@ -415,6 +415,9 @@ func (p *Provider) RenameSession(_ context.Context, ref provider.SessionRef, tit
 }
 
 func (p *Provider) DeleteSession(ctx context.Context, ref provider.SessionRef) error {
+	if err := p.PreflightDelete(ctx, ref); err != nil {
+		return err
+	}
 	return p.CleanupWrite(ctx, provider.WriteResult{
 		SessionID: ref.ID, StoragePath: ref.StoragePath, ProjectPath: ref.ProjectPath,
 	})

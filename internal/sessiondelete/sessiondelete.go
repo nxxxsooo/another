@@ -22,8 +22,9 @@ var (
 // Check refuses a delete that must not be attempted: the agent has no native
 // delete, or the session is the one this process runs in, or a parent of it.
 // The parent counts because some agents, OpenCode among them, delete a
-// session's children with it.
-func Check(idx *index.Store, p provider.Provider, sm model.Summary) error {
+// session's children with it. Last, the provider looks at its own store for
+// anything else that would stop it. Nothing is changed.
+func Check(ctx context.Context, idx *index.Store, p provider.Provider, sm model.Summary) error {
 	if _, ok := p.(provider.SessionDeleter); !ok {
 		return fmt.Errorf("%s %w", p.DisplayName(), ErrUnsupported)
 	}
@@ -33,9 +34,18 @@ func Check(idx *index.Store, p provider.Provider, sm model.Summary) error {
 	if provider.IsCurrentSession(sm) {
 		return fmt.Errorf("%w %s: it is the session this process is running in", ErrRunning, sm.ID)
 	}
-	if idx == nil {
-		return nil
+	if idx != nil {
+		if err := checkIndexedChildren(idx, sm); err != nil {
+			return err
+		}
 	}
+	if preflighter, ok := p.(provider.DeletePreflighter); ok {
+		return preflighter.PreflightDelete(ctx, ref(sm))
+	}
+	return nil
+}
+
+func checkIndexedChildren(idx *index.Store, sm model.Summary) error {
 	all, err := idx.List(index.ListOpts{Provider: sm.Provider, IncludeSubagents: true})
 	if err != nil {
 		return err
@@ -65,15 +75,19 @@ func Check(idx *index.Store, p provider.Provider, sm model.Summary) error {
 type Result struct {
 	EntryID string
 	Restore provider.SessionRestore
+	// Warning is set when the session was deleted and history has no entry
+	// for it.
+	Warning string
 }
 
 // Delete checks, snapshots, deletes and records one session. A snapshot the
 // provider supports but cannot produce aborts the delete: silently removing a
 // session non-recoverably would defeat the reason the capture exists. History
-// is best-effort otherwise, and st may be nil.
+// is best-effort otherwise, st may be nil, and Result.Warning says when the
+// delete went unrecorded.
 func Delete(ctx context.Context, st *journal.Store, idx *index.Store, p provider.Provider, sm model.Summary, reversible bool) (Result, error) {
 	var res Result
-	if err := Check(idx, p, sm); err != nil {
+	if err := Check(ctx, idx, p, sm); err != nil {
 		return res, err
 	}
 	now := time.Now()
@@ -103,13 +117,16 @@ func Delete(ctx context.Context, st *journal.Store, idx *index.Store, p provider
 	} else {
 		err = p.(provider.SessionDeleter).DeleteSession(ctx, ref(sm))
 	}
-	if st != nil {
-		if err != nil {
-			if entry.Revertible {
-				st.DropSnapshot(entry.ID)
-			}
-		} else {
-			_ = st.Record(entry)
+	switch {
+	case err != nil:
+		if st != nil && entry.Revertible {
+			st.DropSnapshot(entry.ID)
+		}
+	case st == nil:
+		res.Warning = "deleted, but history was not recorded"
+	default:
+		if recordErr := st.Record(entry); recordErr != nil {
+			res.Warning = fmt.Sprintf("deleted, but history was not recorded: %s", recordErr)
 		}
 	}
 	return res, err

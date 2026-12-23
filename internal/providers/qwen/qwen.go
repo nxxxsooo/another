@@ -773,9 +773,9 @@ func refuseRunning(loc location, id string) error {
 func refusalFor(live util.Liveness, pid int, id, sidecar string) error {
 	switch live {
 	case util.ProcessRunning:
-		return provider.Active(fmt.Errorf("qwen: session %s is open in a running Qwen Code", id))
+		return provider.Refuse(fmt.Errorf("qwen: session %s is open in a running Qwen Code", id))
 	case util.ProcessUnknown:
-		return provider.Active(fmt.Errorf(
+		return provider.Refuse(fmt.Errorf(
 			"qwen: session %s claims a running Qwen Code (pid %d) and this platform cannot check whether it still exists; quit Qwen Code, or delete %s if it is stale",
 			id, pid, sidecar))
 	}
@@ -826,6 +826,14 @@ func moveIfAbsent(source, target string) {
 		return
 	}
 	_ = os.Rename(source, target)
+}
+
+func (p *Provider) PreflightDelete(_ context.Context, ref provider.SessionRef) error {
+	loc, err := p.locate(ref)
+	if err != nil {
+		return err
+	}
+	return refuseRunning(loc, ref.ID)
 }
 
 // DeleteSession removes everything Qwen Code keys to one session: the

@@ -315,6 +315,10 @@ func TestReversibleDeleteRestoresTheSameSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	old := time.Now().Add(-2 * provider.RecentWrite)
+	if err := os.Chtimes(path, old, old); err != nil {
+		t.Fatal(err)
+	}
 
 	p := claude.New()
 	restore, err := p.DeleteSessionReversibly(context.Background(), provider.SessionRef{

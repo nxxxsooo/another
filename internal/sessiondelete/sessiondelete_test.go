@@ -32,12 +32,12 @@ func TestCheckRefusesTheRunningSessionsAncestors(t *testing.T) {
 	}
 	t.Setenv("OPENCODE_SESSION_ID", "grandchild")
 	for _, sm := range []model.Summary{root, child, grandchild} {
-		if err := Check(idx, stub{}, sm); !errors.Is(err, ErrRunning) {
+		if err := Check(context.Background(), idx, stub{}, sm); !errors.Is(err, ErrRunning) {
 			t.Fatalf("Check(%s) = %v, want ErrRunning", sm.ID, err)
 		}
 	}
 	t.Setenv("OPENCODE_SESSION_ID", "root")
-	if err := Check(idx, stub{}, child); err != nil {
+	if err := Check(context.Background(), idx, stub{}, child); err != nil {
 		t.Fatalf("a child of the running session: %v", err)
 	}
 }

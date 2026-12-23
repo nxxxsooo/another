@@ -24,7 +24,17 @@ Antigravity 的归档就是这样一格：它的存储里根本没有归档这�
 
 ## 用命令行删除
 
-`another delete <session-id>...` 是 `d` 的非交互形式，走同样的原生删除，记入同一份操作历史。在终端里会先确认；其他环境以及使用 `--json` 时需要 `--yes`。`--dry-run` 只报告将删除什么。每个会话报告为 `deleted`、`would-delete`、`refused`、`not-found` 或 `failed`；一条失败不影响其余，只要有一条没删掉，退出码就非零。正在运行的会话及其父会话会被拒绝。
+`another delete <session-id>...` 是 `d` 的非交互形式，走同样的原生删除，记入同一份操作历史。在终端里会先列出将删除的会话并询问，只有 `y` 或 `yes` 表示同意。没有这个询问时（`--yes`、`--json` 或没有终端）必须给出 `--provider` 和完整的会话 ID，实际删除还需要 `--yes`。`--dry-run` 做同样的检查，不改动任何东西。每个会话报告为 `deleted`、`would-delete`、`refused`、`not-found` 或 `failed`；一条失败不影响其余，只要有一条没删掉，退出码就非零。删掉了但没记入历史的会话带 `warning`。
+
+`d` 和 `another delete` 都会拒绝可能正在使用的会话：
+
+- 正在运行的会话及其父会话；
+- **OpenCode V2**：该会话或任一子会话在共享服务里有正在执行的轮次，或者无法向服务查询；
+- **Claude Code**：存活进程在 `sessions/<pid>.json` 里记为打开的会话；
+- **Pi**，以及不写这种记录的 Claude Code 版本：转录在最近 5 分钟内写过；
+- **Qwen Code、Antigravity、OMP**：它们自己的锁或运行记录标明打开中的会话。
+
+删除 Pi 和 Claude Code 会话时还会检查：索引里的文件现在仍是这个会话，并且解析符号链接后仍在该 agent 的存储目录内。
 
 OpenCode 删除会话时会连同子会话一起删除。其他 agent 只删指定的那一个，留下的子会话会单独列出。
 

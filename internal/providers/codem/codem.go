@@ -537,19 +537,30 @@ func (p *Provider) CleanupWrite(_ context.Context, result provider.WriteResult) 
 	return remove(path)
 }
 
+func (p *Provider) PreflightDelete(_ context.Context, ref provider.SessionRef) error {
+	_, _, err := p.deletable(ref)
+	return err
+}
+
+// deletable locates the transcript a delete would remove and applies its fences.
+func (p *Provider) deletable(ref provider.SessionRef) (path, id string, err error) {
+	path, err = p.locate(ref)
+	if err != nil {
+		return "", "", err
+	}
+	id = strings.TrimSuffix(filepath.Base(path), ".jsonl")
+	if !validSessionID(id) || !p.insideStore(path) {
+		return "", "", fmt.Errorf("codem: refusing to delete outside session store: %s", path)
+	}
+	return path, id, refuseSymlink(path)
+}
+
 // DeleteSession removes the transcript and the working directory CodeM keeps
 // beside it under the same name, which holds that session's scratchpad and tool
 // results and names nothing else once the transcript is gone.
 func (p *Provider) DeleteSession(_ context.Context, ref provider.SessionRef) error {
-	path, err := p.locate(ref)
+	path, id, err := p.deletable(ref)
 	if err != nil {
-		return err
-	}
-	id := strings.TrimSuffix(filepath.Base(path), ".jsonl")
-	if !validSessionID(id) || !p.insideStore(path) {
-		return fmt.Errorf("codem: refusing to delete outside session store: %s", path)
-	}
-	if err := refuseSymlink(path); err != nil {
 		return err
 	}
 	// The transcript goes first: while it is there the session is still listed,

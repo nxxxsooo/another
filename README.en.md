@@ -427,6 +427,7 @@ another rename <session-id> --title "0908｜Build｜title policy" [--from ID]
 another rename <session-id> --auto [--dry-run]   # ask the configured title agent
 
 # Delete (the agent's own native delete)
+# --yes, --json, or no terminal requires --provider and full ids
 another delete <session-id>... [--provider ID] [--dry-run] [--yes] [--json] [--refresh]
 
 # Portable backup

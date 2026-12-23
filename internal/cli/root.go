@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -872,13 +873,19 @@ func (a *App) searchCmd() *cobra.Command {
 	return cmd
 }
 
-func stdinIsTerminal() bool {
+// stdinIsTerminal is a variable so a test can answer a prompt.
+var stdinIsTerminal = func() bool {
 	return term.IsTerminal(os.Stdin.Fd())
 }
 
 func confirmAction(prompt string) bool {
 	fmt.Print(prompt)
-	var answer string
-	_, _ = fmt.Scanln(&answer)
-	return strings.ToLower(strings.TrimSpace(answer)) == "y"
+	return readYes()
+}
+
+// readYes reads the whole answer line: only "y" or "yes" alone agrees.
+func readYes() bool {
+	answer, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+	answer = strings.ToLower(strings.TrimSpace(answer))
+	return answer == "y" || answer == "yes"
 }

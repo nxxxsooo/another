@@ -28,6 +28,8 @@ const ProviderID = "opencode2"
 type Provider struct {
 	dbPath  string
 	command string
+	// Elsewhere reports whether another OpenCode store holds a session.
+	Elsewhere func(context.Context, string) bool
 }
 
 func New() *Provider {
@@ -654,17 +656,11 @@ func (p *Provider) ArchiveSession(ctx context.Context, ref provider.SessionRef, 
 // The TUI's current-session check only sees its own environment. Ask the
 // shared service about running turns in other terminals before archiving.
 func (p *Provider) ensureSessionIdle(ctx context.Context, sessionID string) error {
-	out, err := p.apiOnce(ctx, "GET", "/api/session/active", nil)
+	active, err := p.activeSessions(ctx)
 	if err != nil {
-		return fmt.Errorf("cannot check running sessions: %w: %s", err, strings.TrimSpace(out))
+		return err
 	}
-	var result struct {
-		Data map[string]json.RawMessage `json:"data"`
-	}
-	if err := json.Unmarshal([]byte(out), &result); err != nil || result.Data == nil {
-		return fmt.Errorf("cannot read OpenCode's running session status")
-	}
-	if _, running := result.Data[sessionID]; running {
+	if _, running := active[sessionID]; running {
 		return fmt.Errorf("session %s is running and cannot be archived", sessionID)
 	}
 	return nil
@@ -709,6 +705,9 @@ func (p *Provider) awaitArchived(ctx context.Context, sessionID string, want boo
 }
 
 func (p *Provider) DeleteSession(ctx context.Context, ref provider.SessionRef) error {
+	if err := p.PreflightDelete(ctx, ref); err != nil {
+		return err
+	}
 	return p.delete(ctx, ref.ID)
 }
 

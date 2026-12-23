@@ -24,7 +24,17 @@ The offer lasts only as long as the list. `another` keeps no trash directory of 
 
 ## Deleting from the command line
 
-`another delete <session-id>...` is the non-interactive form of `d`, with the same native delete and the same action history. In a terminal it asks first; anywhere else, and with `--json`, it needs `--yes`. `--dry-run` reports what would go. Each session is reported as `deleted`, `would-delete`, `refused`, `not-found`, or `failed`; one failure does not stop the rest, and the exit status is non-zero if any was not deleted. The running session and its parents are refused.
+`another delete <session-id>...` is the non-interactive form of `d`, with the same native delete and the same action history. In a terminal it lists what will go and asks; only `y` or `yes` agrees. Without that prompt (`--yes`, `--json`, or no terminal) it needs `--provider` and full session ids, and deleting also needs `--yes`. `--dry-run` runs the same checks and changes nothing. Each session is reported as `deleted`, `would-delete`, `refused`, `not-found`, or `failed`; one failure does not stop the rest, and the exit status is non-zero if any was not deleted. A session deleted without a history entry carries a `warning`.
+
+Both `d` and `another delete` refuse a session that may be in use:
+
+- the running session and its parents;
+- **OpenCode V2**: the session or any child of it with a turn running in the shared service, or when the service cannot be asked;
+- **Claude Code**: a session that a live process records as open in `sessions/<pid>.json`;
+- **Pi**, and Claude Code builds that keep no such record: a transcript written in the last 5 minutes;
+- **Qwen Code, Antigravity, OMP**: a session their own lock or runtime record marks as open.
+
+Pi and Claude Code deletes also check that the indexed file still holds that session and, with symlinks followed, still sits inside the agent's store.
 
 OpenCode deletes a session's child sessions along with it. Other agents remove only the session named, and a child they leave behind is listed on its own.
 

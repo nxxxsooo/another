@@ -724,8 +724,8 @@ func (p *Provider) presencePath(id string) string {
 }
 
 func (p *Provider) acquireLifecycleLock(id string) (func() error, error) {
-	if os.Getenv("ANTIGRAVITY_CONVERSATION_ID") == id {
-		return nil, provider.Active(fmt.Errorf("agy: conversation %s is currently active: it is the conversation this process is running inside", id))
+	if err := refuseOwnConversation(id); err != nil {
+		return nil, err
 	}
 	path := p.presencePath(id)
 	release, active, err := acquireConversationLock(path)
@@ -733,9 +733,20 @@ func (p *Provider) acquireLifecycleLock(id string) (func() error, error) {
 		return nil, fmt.Errorf("agy: acquire conversation lock: %w", err)
 	}
 	if active {
-		return nil, provider.Active(fmt.Errorf("agy: conversation %s is currently active: %s", id, activeHolderText(path)))
+		return nil, activeRefusal(id, path)
 	}
 	return release, nil
+}
+
+func refuseOwnConversation(id string) error {
+	if os.Getenv("ANTIGRAVITY_CONVERSATION_ID") == id {
+		return provider.Refuse(fmt.Errorf("agy: conversation %s is currently active: it is the conversation this process is running inside", id))
+	}
+	return nil
+}
+
+func activeRefusal(id, path string) error {
+	return provider.Refuse(fmt.Errorf("agy: conversation %s is currently active: %s", id, activeHolderText(path)))
 }
 
 // tryLifecycleLock takes the presence lock when it happens to be free and
@@ -904,23 +915,76 @@ func (p *Provider) DeleteSession(ctx context.Context, ref provider.SessionRef) (
 	return nil
 }
 
-// removeConversation deletes what belongs to one conversation. Where the
-// post-write rollback in cleanupArtifacts removes only the files a migration
-// itself wrote and leaves any directory AGY has since added to, this is the
-// person deleting their own session: the brain directory goes whole, uploads
-// and scratch included.
-//
-// Every removal is attempted even after one fails, because a conversation left
-// half-removed would keep appearing in the list with its transcript already
-// gone.
-func (p *Provider) removeConversation(ctx context.Context, id string) error {
+// PreflightDelete makes DeleteSession's checks without taking the lock file
+// into existence or writing anything.
+func (p *Provider) PreflightDelete(ctx context.Context, ref provider.SessionRef) error {
+	if err := validateSessionID(ref.ID); err != nil {
+		return err
+	}
+	if err := refuseOwnConversation(ref.ID); err != nil {
+		return err
+	}
+	path := p.presencePath(ref.ID)
+	active, err := probeConversationLock(path)
+	if err != nil {
+		return fmt.Errorf("agy: probe conversation lock: %w", err)
+	}
+	if active {
+		return activeRefusal(ref.ID, path)
+	}
+	exists, err := p.conversationExists(ctx, ref)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		return provider.ErrNotFound
+	}
+	if err := p.checkBrainDir(ref.ID); err != nil {
+		return err
+	}
+	db, err := openExisting(p.summariesDBPath())
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer func() { _ = db.Close() }()
+	columns, err := summaryColumns(ctx, db)
+	if err != nil || len(columns) == 0 {
+		return err
+	}
+	return validateSummariesSchema(db)
+}
+
+func (p *Provider) checkBrainDir(id string) error {
 	brainDir := filepath.Join(p.root, "brain", id)
 	if st, err := os.Lstat(brainDir); err == nil && st.Mode()&os.ModeSymlink != 0 {
 		return fmt.Errorf("agy: refusing to delete symlinked conversation directory %s", brainDir)
 	} else if err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	errs := []error{os.RemoveAll(brainDir)}
+	return nil
+}
+
+// removeConversation deletes what belongs to one conversation. Where the
+// post-write rollback in cleanupArtifacts removes only the files a migration
+// itself wrote and leaves any directory AGY has since added to, this is the
+// person deleting their own session: the brain directory goes whole, uploads
+// and scratch included.
+//
+// The summary row goes first: it is the step that can be refused, and until it
+// succeeds no file has been touched. After it every removal is attempted even
+// when one fails, because a conversation left half-removed would keep appearing
+// in the list with its transcript already gone.
+func (p *Provider) removeConversation(ctx context.Context, id string) error {
+	if err := p.checkBrainDir(id); err != nil {
+		return err
+	}
+	if err := p.deleteSummaryRow(ctx, id); err != nil {
+		return err
+	}
+	errs := []error{os.RemoveAll(filepath.Join(p.root, "brain", id))}
 	for _, target := range []string{
 		filepath.Join(p.root, "conversations", id+".db"),
 		filepath.Join(p.root, "conversations", id+".db-shm"),
@@ -931,7 +995,6 @@ func (p *Provider) removeConversation(ctx context.Context, id string) error {
 			errs = append(errs, err)
 		}
 	}
-	errs = append(errs, p.deleteSummaryRow(ctx, id))
 	return errors.Join(errs...)
 }
 

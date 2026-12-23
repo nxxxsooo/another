@@ -724,6 +724,7 @@ func TestRestoreRefusesToOverwriteAReusedPath(t *testing.T) {
 		`{"type":"session","version":3,"id":"sess-clash","timestamp":"2026-09-03T05:02:48.316Z","cwd":"/home/user/proj"}`,
 	}
 	path := writeSession(t, root, "/home/user/proj", "2026-09-03T05-02-48-316Z_sess-clash.jsonl", lines)
+	quiet(t, path)
 	restore, err := pi.New().DeleteSessionReversibly(context.Background(),
 		provider.SessionRef{ID: "sess-clash", Provider: "pi", StoragePath: path, ProjectPath: "/home/user/proj"})
 	if err != nil {
@@ -738,5 +739,14 @@ func TestRestoreRefusesToOverwriteAReusedPath(t *testing.T) {
 	got, err := os.ReadFile(path)
 	if err != nil || string(got) != "newer session\n" {
 		t.Fatalf("restore clobbered newer content: %q (%v)", got, err)
+	}
+}
+
+// quiet ages a transcript past the recent-write refusal.
+func quiet(t *testing.T, path string) {
+	t.Helper()
+	old := time.Now().Add(-2 * provider.RecentWrite)
+	if err := os.Chtimes(path, old, old); err != nil {
+		t.Fatal(err)
 	}
 }
