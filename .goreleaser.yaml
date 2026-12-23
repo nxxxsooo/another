@@ -144,17 +144,16 @@ release:
 
     ## Compatibility
 
-    - **Antigravity runs launched by another tool can be filed under the
-      session that launched them.** The launching tool has to opt in by
-      starting the first prompt with
-      `[another:delegated parent=<provider>:<session-id>]`; nothing changes
-      for sessions without that line. Marked runs are hidden from the default
-      list while the parent is indexed, and `--include-subagents` shows them.
-      A new run can appear in the list until its parent has been indexed too.
-      See [Child sessions](https://github.com/nxxxsooo/another/blob/main/docs/providers.md#child-sessions).
-    - **Antigravity sessions are read once more after upgrading**, so the
-      first index refresh takes a little longer. Native records are not
-      changed.
+    - **Deleting now refuses a session that may be in use.** This applies to
+      `d` in the browser as well as the new `another delete`. OpenCode V2,
+      Claude Code, Qwen Code, Antigravity and OMP are checked through their own
+      records; Pi keeps none, so a Pi session left open and idle for more than
+      5 minutes is not detected. Close it before deleting.
+    - **Scripts calling `another delete` need `--provider`, full session ids
+      and `--yes`.** `--dry-run` runs the same checks without deleting. See
+      [Deleting from the command line](https://github.com/nxxxsooo/another/blob/main/docs/providers.md#deleting-from-the-command-line).
+    - **Antigravity sessions renamed by an earlier version** can still show
+      their old title in Agent View. Rename them once more to update it.
 
     Coverage gaps are documented per platform: see
     [Linux verification](https://github.com/nxxxsooo/another/blob/main/docs/linux-support.md)
