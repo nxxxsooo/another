@@ -29,12 +29,6 @@ func openJournal() *journal.Store {
 	return st
 }
 
-func providerRef(sm model.Summary) provider.SessionRef {
-	return provider.SessionRef{
-		ID: sm.ID, Provider: sm.Provider, StoragePath: sm.StoragePath, ProjectPath: sm.ProjectPath,
-	}
-}
-
 func journalEntry(action journal.Action, sm model.Summary) journal.Entry {
 	now := time.Now()
 	return journal.Entry{

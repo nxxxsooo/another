@@ -186,7 +186,7 @@ func retitleRawSummary(ctx context.Context, db *sql.DB, id, title string) error 
 		}
 		updated, err := retitleSummaryBlob(old, title)
 		if err != nil {
-			return fmt.Errorf("Agent View keeps the old title: %w", err)
+			return fmt.Errorf("title not updated in Agent View: %w", err)
 		}
 		res, err := db.ExecContext(ctx, `UPDATE conversation_summaries SET raw_summary = ? WHERE conversation_id = ? AND raw_summary = ?`, updated, id, old)
 		if err != nil {
