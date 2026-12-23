@@ -942,18 +942,18 @@ func (p *Provider) PreflightDelete(ctx context.Context, ref provider.SessionRef)
 	if err := p.checkBrainDir(ref.ID); err != nil {
 		return err
 	}
-	db, err := openExisting(p.summariesDBPath())
-	if os.IsNotExist(err) {
-		return nil
+	if err := p.checkWritable(ref.ID); err != nil {
+		return err
 	}
+	row, err := p.hasSummaryRow(ctx, ref.ID)
+	if err != nil || !row {
+		return err
+	}
+	db, err := openExisting(p.summariesDBPath())
 	if err != nil {
 		return err
 	}
 	defer func() { _ = db.Close() }()
-	columns, err := summaryColumns(ctx, db)
-	if err != nil || len(columns) == 0 {
-		return err
-	}
 	return validateSummariesSchema(db)
 }
 
@@ -967,45 +967,99 @@ func (p *Provider) checkBrainDir(id string) error {
 	return nil
 }
 
+// conversationPaths is everything on disk that belongs to one conversation.
+func (p *Provider) conversationPaths(id string) []string {
+	db := filepath.Join(p.root, "conversations", id+".db")
+	return []string{filepath.Join(p.root, "brain", id), db, db + "-shm", db + "-wal", p.annotationPath(id)}
+}
+
+// checkWritable refuses a conversation whose files could not all be unlinked,
+// while every one of them is still where it was.
+func (p *Provider) checkWritable(id string) error {
+	dirs := []string{p.root}
+	for _, target := range p.conversationPaths(id) {
+		if _, err := os.Lstat(target); os.IsNotExist(err) {
+			continue
+		} else if err != nil {
+			return err
+		}
+		dirs = append(dirs, filepath.Dir(target))
+		if err := filepath.WalkDir(target, func(path string, entry os.DirEntry, err error) error {
+			if err == nil && entry.IsDir() {
+				dirs = append(dirs, path)
+			}
+			return err
+		}); err != nil {
+			return err
+		}
+	}
+	for _, dir := range dirs {
+		if err := writableDir(dir); err != nil {
+			return fmt.Errorf("agy: cannot delete from %s: %w", dir, err)
+		}
+	}
+	return nil
+}
+
 // removeConversation deletes what belongs to one conversation. Where the
 // post-write rollback in cleanupArtifacts removes only the files a migration
 // itself wrote and leaves any directory AGY has since added to, this is the
 // person deleting their own session: the brain directory goes whole, uploads
 // and scratch included.
 //
-// The summary row goes first: it is the step that can be refused, and until it
-// succeeds no file has been touched. After it every removal is attempted even
-// when one fails, because a conversation left half-removed would keep appearing
-// in the list with its transcript already gone.
-func (p *Provider) removeConversation(ctx context.Context, id string) error {
+// The files are first moved aside within the store, then the summary row is
+// dropped, and only then are they unlinked: the move and the row are the steps
+// that can be refused, and either refusal puts the conversation back.
+func (p *Provider) removeConversation(ctx context.Context, id string) (retErr error) {
 	if err := p.checkBrainDir(id); err != nil {
 		return err
+	}
+	if err := p.checkWritable(id); err != nil {
+		return err
+	}
+	aside, err := os.MkdirTemp(p.root, ".another-delete-*")
+	if err != nil {
+		return err
+	}
+	moved := map[string]string{}
+	committed := false
+	defer func() {
+		if committed {
+			return
+		}
+		for from, to := range moved {
+			if err := os.Rename(to, from); err != nil {
+				retErr = errors.Join(retErr, fmt.Errorf("agy: %s is left at %s: %w", from, to, err))
+			}
+		}
+		_ = os.Remove(aside)
+	}()
+	for i, target := range p.conversationPaths(id) {
+		to := filepath.Join(aside, fmt.Sprint(i))
+		if err := os.Rename(target, to); os.IsNotExist(err) {
+			continue
+		} else if err != nil {
+			return err
+		}
+		moved[target] = to
 	}
 	if err := p.deleteSummaryRow(ctx, id); err != nil {
 		return err
 	}
-	errs := []error{os.RemoveAll(filepath.Join(p.root, "brain", id))}
-	for _, target := range []string{
-		filepath.Join(p.root, "conversations", id+".db"),
-		filepath.Join(p.root, "conversations", id+".db-shm"),
-		filepath.Join(p.root, "conversations", id+".db-wal"),
-		p.annotationPath(id),
-	} {
-		if err := os.Remove(target); err != nil && !os.IsNotExist(err) {
-			errs = append(errs, err)
-		}
+	// The conversation is gone from the store now, so nothing is moved back.
+	committed = true
+	if err := os.RemoveAll(aside); err != nil {
+		return fmt.Errorf("agy: the conversation was removed, but some of its files are left in %s: %w", aside, err)
 	}
-	return errors.Join(errs...)
+	return nil
 }
 
 // deleteSummaryRow drops the legacy row when the table still holds one. A
 // conversation created by a build that no longer writes the table has no row,
-// and a machine with no table at all has nothing to drop; neither is a failure.
+// which leaves nothing to drop whatever shape the table has.
 func (p *Provider) deleteSummaryRow(ctx context.Context, id string) error {
-	if _, err := os.Stat(p.summariesDBPath()); err != nil {
-		if os.IsNotExist(err) {
-			return nil
-		}
+	row, err := p.hasSummaryRow(ctx, id)
+	if err != nil || !row {
 		return err
 	}
 	db, err := p.openSummariesRW()
@@ -1104,6 +1158,10 @@ func (p *Provider) hasSummaryRow(ctx context.Context, id string) (bool, error) {
 		return false, err
 	}
 	defer func() { _ = db.Close() }()
+	columns, err := summaryColumns(ctx, db)
+	if err != nil || len(columns) == 0 {
+		return false, err
+	}
 	var count int
 	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM conversation_summaries WHERE conversation_id = ?`, id).Scan(&count); err != nil {
 		return false, err
