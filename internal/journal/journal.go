@@ -65,6 +65,9 @@ type Snapshot struct {
 	File    string    `json:"file"`
 	Size    int64     `json:"size"`
 	At      time.Time `json:"at"`
+	// Pending marks a capture whose delete has not been recorded yet. It does
+	// not count against the cap, so a delete that fails evicts nothing.
+	Pending bool `json:"pending,omitempty"`
 }
 
 // Limits bounds what history keeps. Logs are small; snapshot blobs are the
@@ -130,9 +133,11 @@ func (s *Store) Record(e Entry) error {
 	if e.At.IsZero() {
 		e.At = time.Now()
 	}
-	if err := s.ensureDir(); err != nil {
+	unlock, err := s.lock()
+	if err != nil {
 		return err
 	}
+	defer unlock()
 	line, err := json.Marshal(e)
 	if err != nil {
 		return err
@@ -148,6 +153,11 @@ func (s *Store) Record(e Entry) error {
 	if err := f.Close(); err != nil {
 		return err
 	}
+	if e.Action == ActionDelete {
+		if err := s.commitSnapshot(e.ID); err != nil {
+			return err
+		}
+	}
 	s.pruneLog()
 	s.pruneSnapshots()
 	return nil
@@ -159,9 +169,11 @@ func (s *Store) SaveSnapshot(entryID string, data []byte) error {
 	if entryID == "" {
 		return errors.New("journal: snapshot needs an entry id")
 	}
-	if err := s.ensureDir(); err != nil {
+	unlock, err := s.lock()
+	if err != nil {
 		return err
 	}
+	defer unlock()
 	file := entryID + ".blob"
 	if err := os.WriteFile(filepath.Join(s.blobsDir(), file), data, 0o600); err != nil {
 		return err
@@ -170,18 +182,42 @@ func (s *Store) SaveSnapshot(entryID string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	index[entryID] = Snapshot{EntryID: entryID, File: file, Size: int64(len(data)), At: time.Now()}
-	if err := s.writeSnapshotIndex(index); err != nil {
+	index[entryID] = Snapshot{EntryID: entryID, File: file, Size: int64(len(data)), At: time.Now(), Pending: true}
+	return s.writeSnapshotIndex(index)
+}
+
+// commitSnapshot makes a capture count against the cap once its delete is
+// recorded. The caller holds the lock.
+func (s *Store) commitSnapshot(entryID string) error {
+	index, err := s.snapshotIndex()
+	if err != nil {
 		return err
 	}
-	// Prune here as well as on Record: a batch delete writes many snapshots
-	// with no Record between them, and the cap is about the blobs on disk.
-	s.pruneSnapshots()
-	return nil
+	snap, ok := index[entryID]
+	if !ok || !snap.Pending {
+		return nil
+	}
+	snap.Pending = false
+	index[entryID] = snap
+	return s.writeSnapshotIndex(index)
+}
+
+// lock serializes history writes across processes: the log and the snapshot
+// index are both rewritten whole.
+func (s *Store) lock() (func(), error) {
+	if err := s.ensureDir(); err != nil {
+		return nil, err
+	}
+	return lockFile(filepath.Join(s.dir, ".lock"))
 }
 
 // DropSnapshot removes a captured delete that did not end up happening.
 func (s *Store) DropSnapshot(entryID string) {
+	unlock, err := s.lock()
+	if err != nil {
+		return
+	}
+	defer unlock()
 	index, err := s.snapshotIndex()
 	if err != nil {
 		return
@@ -197,6 +233,10 @@ func (s *Store) DropSnapshot(entryID string) {
 // survives — pruned by the limits, or never taken because the provider cannot
 // snapshot.
 func (s *Store) LoadSnapshot(entryID string) ([]byte, bool) {
+	// Windows will not replace a file that is open, so reads take the lock too.
+	if unlock, err := s.lock(); err == nil {
+		defer unlock()
+	}
 	index, err := s.snapshotIndex()
 	if err != nil {
 		return nil, false
@@ -291,8 +331,8 @@ func (s *Store) writeSnapshotIndex(index map[string]Snapshot) error {
 	return os.Rename(path, s.snapshotsPath())
 }
 
-// pruneSnapshots keeps the newest MaxSnapshots within MaxAge and removes the
-// bytes of everything else. The log line for a pruned delete stays; the overlay
+// pruneSnapshots keeps the newest MaxSnapshots recorded deletes, and any
+// pending capture, within MaxAge and removes the bytes of everything else. The log line for a pruned delete stays; the overlay
 // marks it no longer recoverable.
 func (s *Store) pruneSnapshots() {
 	index, err := s.snapshotIndex()
@@ -306,8 +346,12 @@ func (s *Store) pruneSnapshots() {
 	sort.Slice(ordered, func(i, j int) bool { return ordered[i].At.After(ordered[j].At) })
 	cutoff := time.Now().Add(-s.limits.MaxAge)
 	keep := map[string]Snapshot{}
-	for i, snap := range ordered {
-		if i >= s.limits.MaxSnapshots || snap.At.Before(cutoff) {
+	committed := 0
+	for _, snap := range ordered {
+		if !snap.Pending {
+			committed++
+		}
+		if !snap.Pending && committed > s.limits.MaxSnapshots || snap.At.Before(cutoff) {
 			_ = os.Remove(filepath.Join(s.blobsDir(), snap.File))
 			continue
 		}
