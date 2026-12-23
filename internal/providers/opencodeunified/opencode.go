@@ -164,6 +164,28 @@ func (p *Provider) backendFor(ref provider.SessionRef) (backend, error) {
 	return backend{}, provider.ErrNotFound
 }
 
+// boundBackend is backendFor for a change to an existing session: it stays with
+// the store the session was indexed from. The same id in another store is a
+// different copy, so a store that is gone or no longer holds the session is not
+// found rather than looked for elsewhere.
+func (p *Provider) boundBackend(ctx context.Context, ref provider.SessionRef) (backend, error) {
+	if ref.StoragePath == "" {
+		return p.backendFor(ref)
+	}
+	want, generation := storageFile(ref.StoragePath), storageGeneration(ref.StoragePath)
+	for _, b := range p.backends {
+		if filepath.Clean(b.path) != want || generation == "v1" && b.v2 || generation == "v2" && !b.v2 {
+			continue
+		}
+		if store, ok := b.p.(interface {
+			HasSession(context.Context, string) bool
+		}); ok && store.HasSession(ctx, ref.ID) {
+			return b, nil
+		}
+	}
+	return backend{}, fmt.Errorf("OpenCode session %s is no longer in %s: %w", ref.ID, want, provider.ErrNotFound)
+}
+
 func (p *Provider) writeBackend() (backend, error) {
 	for _, b := range p.backends {
 		ready, ok := b.p.(interface{ ReadyToWrite() bool })
@@ -257,7 +279,7 @@ func (p *Provider) Capabilities(ref provider.SessionRef) provider.SessionCapabil
 }
 
 func (p *Provider) RenameSession(ctx context.Context, ref provider.SessionRef, title string) error {
-	b, err := p.backendFor(ref)
+	b, err := p.boundBackend(ctx, ref)
 	if err != nil {
 		return err
 	}
@@ -272,7 +294,7 @@ func (p *Provider) RenameSession(ctx context.Context, ref provider.SessionRef, t
 }
 
 func (p *Provider) ArchiveSession(ctx context.Context, ref provider.SessionRef, archived bool) error {
-	b, err := p.backendFor(ref)
+	b, err := p.boundBackend(ctx, ref)
 	if err != nil {
 		return err
 	}
@@ -287,7 +309,7 @@ func (p *Provider) ArchiveSession(ctx context.Context, ref provider.SessionRef, 
 }
 
 func (p *Provider) PreflightDelete(ctx context.Context, ref provider.SessionRef) error {
-	b, err := p.backendFor(ref)
+	b, err := p.boundBackend(ctx, ref)
 	if err != nil {
 		return err
 	}
@@ -301,7 +323,7 @@ func (p *Provider) PreflightDelete(ctx context.Context, ref provider.SessionRef)
 }
 
 func (p *Provider) DeleteSession(ctx context.Context, ref provider.SessionRef) error {
-	b, err := p.backendFor(ref)
+	b, err := p.boundBackend(ctx, ref)
 	if err != nil {
 		return err
 	}
@@ -332,7 +354,7 @@ func (p *Provider) SupportsRelocate(mode provider.RelocateMode) bool {
 }
 
 func (p *Provider) RelocateSession(ctx context.Context, ref provider.SessionRef, opts provider.RelocateOpts) (*provider.RelocateResult, error) {
-	b, err := p.backendFor(ref)
+	b, err := p.boundBackend(ctx, ref)
 	if err != nil {
 		return nil, err
 	}

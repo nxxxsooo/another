@@ -89,6 +89,7 @@ func (f *fakeBackend) Load(_ context.Context, ref provider.SessionRef) (*model.C
 	}
 	return &model.Conversation{ID: ref.ID, Provider: f.id, StoragePath: f.path + "#" + ref.ID, Messages: []model.Message{{Role: model.RoleUser, Content: "hello"}}}, nil
 }
+func (f *fakeBackend) HasSession(_ context.Context, id string) bool { return f.loaded[id] }
 func (f *fakeBackend) Write(context.Context, *model.Conversation, provider.WriteOpts) (*provider.WriteResult, error) {
 	return nil, errors.New("unused")
 }
@@ -203,5 +204,27 @@ INSERT INTO session_message VALUES ('ses_archived',0,'user',1000,'{"text":"messa
 	}
 	if err := p.ArchiveSession(ctx, ref, false); err == nil || !strings.Contains(err.Error(), "command is not installed") {
 		t.Fatalf("missing CLI error = %v", err)
+	}
+}
+
+func TestAChangeStaysWithTheStoreTheSessionWasIndexedFrom(t *testing.T) {
+	primary := &fakeBackend{id: "opencode2", path: "/data/opencode.db", loaded: map[string]bool{}}
+	copied := &fakeBackend{id: "opencode2", path: "/data/opencode2.db", loaded: map[string]bool{"same": true}, relocate: true}
+	p := &Provider{backends: []backend{{p: primary, path: primary.path, v2: true, primary: true, command: "sh"}, {p: copied, path: copied.path, v2: true, command: "sh"}}}
+	ctx := context.Background()
+	ref := provider.SessionRef{ID: "same", StoragePath: "/data/opencode.db#v2:same"}
+	_, relocateErr := p.RelocateSession(ctx, ref, provider.RelocateOpts{Directory: "/elsewhere"})
+	for name, err := range map[string]error{
+		"delete":    p.DeleteSession(ctx, ref),
+		"preflight": p.PreflightDelete(ctx, ref),
+		"rename":    p.RenameSession(ctx, ref, "new"),
+		"relocate":  relocateErr,
+	} {
+		if !errors.Is(err, provider.ErrNotFound) {
+			t.Errorf("%s = %v, want not found", name, err)
+		}
+	}
+	if copied.deleted != "" || copied.renamed != "" {
+		t.Fatalf("the other copy was changed: deleted=%q renamed=%q", copied.deleted, copied.renamed)
 	}
 }
