@@ -96,7 +96,7 @@ func sqliteColumnExists(ctx context.Context, db *sql.DB, table, column string) (
 }
 
 func (p *Provider) openRO() (*sql.DB, error) {
-	return sql.Open("sqlite", p.dbPath+"?mode=ro&_pragma=busy_timeout(5000)")
+	return sql.Open("sqlite", util.SQLiteDSN(p.dbPath, "mode=ro&_pragma=busy_timeout(5000)"))
 }
 
 type sessionRow struct {

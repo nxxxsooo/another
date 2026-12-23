@@ -118,16 +118,23 @@ func (p *Provider) Discover(ctx context.Context, opts provider.DiscoverOpts) ([]
 	return out, nil
 }
 
+// splitStorage separates the database path from the session fragment after it.
+// The path may hold "#" itself, so the fragment is what follows the last one.
+func splitStorage(path string) (file, fragment string) {
+	i := strings.LastIndex(path, "#")
+	if i < 0 || strings.ContainsAny(path[i:], `/\`) {
+		return path, ""
+	}
+	return path[:i], path[i+1:]
+}
+
 func storageFile(path string) string {
-	file, _, _ := strings.Cut(path, "#")
+	file, _ := splitStorage(path)
 	return filepath.Clean(file)
 }
 
 func storageGeneration(path string) string {
-	_, tail, ok := strings.Cut(path, "#")
-	if !ok {
-		return ""
-	}
+	_, tail := splitStorage(path)
 	if strings.HasPrefix(tail, "v1:") {
 		return "v1"
 	}
