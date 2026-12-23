@@ -22,6 +22,16 @@ var (
 	stringField  = bytesField(16, []byte("kept"))
 )
 
+func TestRetitleSummaryBlobKeepsGroups(t *testing.T) {
+	// Field 5 is a group holding its own field 1 and a nested group.
+	group := wire([]byte{5<<3 | 3}, bytesField(1, []byte("inner")), []byte{6<<3 | 3, 6<<3 | 4}, []byte{5<<3 | 4})
+	got, err := retitleSummaryBlob(wire(group, bytesField(1, []byte("old")), bytesField(15, group)), "new")
+	want := wire(group, bytesField(1, []byte("new")), bytesField(15, wire(bytesField(1, []byte("new")), group)))
+	if err != nil || !bytes.Equal(got, want) {
+		t.Fatalf("got %x, %v\nwant %x", got, err, want)
+	}
+}
+
 func TestRetitleSummaryBlob(t *testing.T) {
 	cases := []struct {
 		name, title string
@@ -64,7 +74,9 @@ var malformedBlobs = map[string][]byte{
 	"truncated length":    {1<<3 | 2, 40, 'x'},
 	"truncated tag":       {0x80},
 	"truncated fixed":     {3<<3 | 1, 1},
-	"group wire type":     {1<<3 | 3},
+	"unterminated group":  {5<<3 | 3},
+	"stray group end":     {5<<3 | 4},
+	"mismatched group":    {5<<3 | 3, 6<<3 | 4},
 	"field zero":          {0, 0},
 	"title not a string":  {1 << 3, 1},
 	"bad annotations":     bytesField(15, []byte{0x80}),
@@ -125,8 +137,9 @@ func TestRenameSummaryRowBlobs(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			p, db := summaryDB(t, summariesSchema)
 			insertSummary(t, db, tc.in)
-			if err := p.renameSummaryRow(context.Background(), renameID, "new"); err != nil {
-				t.Fatal(err)
+			err := p.renameSummaryRow(context.Background(), renameID, "new")
+			if _, malformed := malformedBlobs[name]; malformed != errors.Is(err, provider.ErrPartial) || !malformed && err != nil {
+				t.Fatalf("error = %v", err)
 			}
 			title, got := readSummary(t, db)
 			var null bool
