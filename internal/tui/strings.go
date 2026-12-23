@@ -103,6 +103,7 @@ type uiText struct {
 	renamedPrefix        string
 	deletedPrefix        string
 	undoDeleteHint       string
+	historyNotRecorded   string
 	restoredPrefix       string
 	copyHint             string
 	migratedPrefix       string
@@ -464,6 +465,7 @@ var englishText = uiText{
 	focusedPrefix:        "Opened ",
 	archivedPrefix:       "Archived ",
 	undoDeleteHint:       "  ·  u undo",
+	historyNotRecorded:   "  ·  not recorded in history",
 	restoredPrefix:       "Restored ",
 	undoHint:             "  ·  u undo",
 	unarchivedPrefix:     "Unarchived ",
@@ -798,6 +800,7 @@ var chineseText = uiText{
 	focusedPrefix:        "已打开 ",
 	archivedPrefix:       "已归档 ",
 	undoDeleteHint:       "  ·  u 撤销",
+	historyNotRecorded:   "  ·  未记入历史",
 	restoredPrefix:       "已恢复 ",
 	undoHint:             "  ·  u 撤销",
 	unarchivedPrefix:     "已取消归档 ",

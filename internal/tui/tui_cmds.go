@@ -52,6 +52,8 @@ type deleteDoneMsg struct {
 	// entryID is the journal entry this delete recorded, so the one-step undo
 	// can mark it reversed rather than leave a stale claim in the history.
 	entryID string
+	// warning is set when the session is gone and history has no entry for it.
+	warning string
 	// restore is non-nil only when the provider owns the session's bytes and
 	// can put back the same session. It is offered for one keypress, then
 	// dropped; another keeps no trash of its own.
@@ -643,7 +645,7 @@ func deleteSessionCmd(ctx context.Context, reg *registry.Registry, idx *index.St
 		if err != nil {
 			err = fmt.Errorf("session deleted, but index refresh failed: %w", err)
 		}
-		return deleteDoneMsg{providerID: sm.Provider, title: sm.Title, counts: counts, err: err, restore: res.Restore, entryID: res.EntryID}
+		return deleteDoneMsg{providerID: sm.Provider, title: sm.Title, counts: counts, err: err, restore: res.Restore, entryID: res.EntryID, warning: res.Warning}
 	}
 }
 

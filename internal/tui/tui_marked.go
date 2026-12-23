@@ -37,6 +37,8 @@ type deleteBatchDoneMsg struct {
 	done   []string
 	failed []batchFailure
 	skip   batchSkip
+	// unrecorded counts deletes that history has no entry for.
+	unrecorded int
 }
 
 type copyBatchDoneMsg struct {
@@ -283,12 +285,16 @@ func deleteMarkedCmd(ctx context.Context, reg *registry.Registry, idx *index.Sto
 				done.failed = append(done.failed, batchFailure{id: sm.ID, err: err})
 				continue
 			}
-			if _, err := sessiondelete.Delete(ctx, st, idx, p, sm, false); err != nil {
+			res, err := sessiondelete.Delete(ctx, st, idx, p, sm, false)
+			if err != nil {
 				if errors.Is(err, sessiondelete.ErrUnsupported) {
 					err = fmt.Errorf(txt.deleteUnsupportedFmt, p.DisplayName())
 				}
 				done.failed = append(done.failed, batchFailure{id: sm.ID, err: err})
 				continue
+			}
+			if res.Warning != "" {
+				done.unrecorded++
 			}
 			touched[sm.Provider] = true
 			done.done = append(done.done, sm.ID)
@@ -346,6 +352,9 @@ func (m modelState) onDeleteBatchDone(msg deleteBatchDoneMsg) (tea.Model, tea.Cm
 		m.status += mutedStyle.Render(fmt.Sprintf(txt.batchFailedSuffixFmt, len(msg.failed), batchFailureText(msg.failed)))
 	}
 	m.status += mutedStyle.Render(msg.skip.text())
+	if msg.unrecorded > 0 {
+		m.status += errStyle.Render(txt.historyNotRecorded)
+	}
 	return m, nil
 }
 
