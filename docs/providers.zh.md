@@ -50,6 +50,10 @@ Antigravity 的归档就是这样一格：它的存储里根本没有归档这�
 
 **Off-chain 标题与 `.title.json` sidecar**。即使 `custom_title` 写在不同于最新消息链的 off-chain 分支或 `.title.json` sidecar 里，Another 也会正确回读，原生改名时会同步更新对应标题状态。运行 `another integrations install qwen` 会写入后台分离执行的 `another title-policy qwen` Stop 钩子，避免后台命名阻塞交互回合。
 
+## Antigravity
+
+**改名会显示在 Agent View。** Agent View 从 `conversation_summaries.db` 的 `raw_summary` 记录里读标题，所以改名除了写标注文件和 `title` 列，也会改写记录里的两处标题。记录的其余内容逐字节保留；Another 解析不了的记录原样不动。
+
 ## Crush
 
 **按项目存放的 SQLite 数据库**。Crush 在全局 `projects.json` 登记项目与数据目录，每个工作区会话保存在 `<project>/.crush/crush.db`（SQLite WAL）。Another 直接读写该 schema，使用 `crush --session <id>` 恢复（数据目录不在 `<project>/.crush` 时附加 `-D <dataDir>`），通过 `crush session rename`／`delete` 并在 CLI 不可用时回退 SQLite 执行重命名与永久删除（不支持归档、换目录和删除撤销）。

@@ -513,10 +513,10 @@ CREATE INDEX IF NOT EXISTS idx_conversation_summaries_last_modified_time ON conv
 	return db, nil
 }
 
-func validateSummariesSchema(db *sql.DB) error {
-	rows, err := db.Query(`PRAGMA table_info(conversation_summaries)`)
+func summaryColumns(ctx context.Context, db *sql.DB) (map[string]bool, error) {
+	rows, err := db.QueryContext(ctx, `PRAGMA table_info(conversation_summaries)`)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
 	columns := make(map[string]bool)
@@ -525,11 +525,16 @@ func validateSummariesSchema(db *sql.DB) error {
 		var name, typ string
 		var defaultValue any
 		if err := rows.Scan(&cid, &name, &typ, &notNull, &defaultValue, &pk); err != nil {
-			return err
+			return nil, err
 		}
 		columns[name] = true
 	}
-	if err := rows.Err(); err != nil {
+	return columns, rows.Err()
+}
+
+func validateSummariesSchema(db *sql.DB) error {
+	columns, err := summaryColumns(context.Background(), db)
+	if err != nil {
 		return err
 	}
 	var missing []string
@@ -1055,13 +1060,30 @@ func (p *Provider) renameSummaryRow(ctx context.Context, id, title string) error
 		}
 		return fmt.Errorf("%w: %s still names the conversation as before: %s", provider.ErrPartial, filepath.Base(p.summariesDBPath()), err)
 	}
-	db, err := p.openSummariesRW()
-	if err != nil {
+	partial := func(err error) error {
 		return fmt.Errorf("%w: %s still names the conversation as before: %s", provider.ErrPartial, filepath.Base(p.summariesDBPath()), err)
 	}
+	// Not openSummariesRW: a rename writes only columns that are there, so a
+	// table older than the current schema must not be refused.
+	db, err := sql.Open("sqlite", p.summariesDBPath()+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		return partial(err)
+	}
 	defer func() { _ = db.Close() }()
+	columns, err := summaryColumns(ctx, db)
+	if err != nil {
+		return partial(err)
+	}
+	if len(columns) == 0 {
+		return nil
+	}
 	if _, err := db.ExecContext(ctx, `UPDATE conversation_summaries SET title = ? WHERE conversation_id = ?`, title, id); err != nil {
-		return fmt.Errorf("%w: %s still names the conversation as before: %s", provider.ErrPartial, filepath.Base(p.summariesDBPath()), err)
+		return partial(err)
+	}
+	if columns["raw_summary"] {
+		if err := retitleRawSummary(ctx, db, id, title); err != nil {
+			return partial(err)
+		}
 	}
 	return nil
 }

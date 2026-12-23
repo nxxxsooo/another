@@ -50,6 +50,10 @@ The offer lasts only as long as the list. `another` keeps no trash directory of 
 
 **Off-chain titles and `.title.json` sidecars.** Manual and automatic titles recorded in off-chain `custom_title` JSONL entries and `.title.json` sidecars are read back without getting shadowed by older on-chain messages, and native renames update both cleanly. `another integrations install qwen` installs the detached `another title-policy qwen` Stop hook so background naming does not stall interactive turns.
 
+## Antigravity
+
+**Rename reaches Agent View.** Agent View reads the title from the `raw_summary` record in `conversation_summaries.db`, so a rename rewrites the two titles inside it along with the annotation and the `title` column. Everything else in the record is kept byte for byte, and a record `another` cannot parse is left alone.
+
 ## Crush
 
 **Per-project SQLite databases.** Crush registers project directories and data dirs in global `projects.json` and stores each workspace's sessions inside `<project>/.crush/crush.db` (SQLite WAL). `another` indexes and writes through that schema, resumes with `crush --session <id>` (adding `-D <dataDir>` when the DB lives outside `<project>/.crush`), renames via `crush session rename` with SQLite fallback, and deletes via `crush session delete` with SQLite fallback (irreversible).
