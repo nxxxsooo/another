@@ -874,6 +874,9 @@ func (p *Provider) DeleteSession(ctx context.Context, ref provider.SessionRef) (
 	if err := validateSessionID(ref.ID); err != nil {
 		return err
 	}
+	if err := p.requireIndexed(ref); err != nil {
+		return err
+	}
 	// Unlike a rename, which only replaces metadata beside a running AGY, this
 	// removes the files that AGY is still writing, so a conversation it has
 	// open is refused rather than pulled out from under the running CLI.
@@ -915,10 +918,29 @@ func (p *Provider) DeleteSession(ctx context.Context, ref provider.SessionRef) (
 	return nil
 }
 
+// requireIndexed keeps a delete to the store the conversation was indexed from.
+// Deleting takes the whole brain directory, so the indexed transcript has to be
+// in it.
+func (p *Provider) requireIndexed(ref provider.SessionRef) error {
+	if ref.StoragePath == "" {
+		return nil
+	}
+	brain := filepath.Join(p.root, "brain", ref.ID)
+	for _, root := range []string{p.root, brain} {
+		if err := provider.ResolveInside(root, ref.StoragePath); err != nil {
+			return fmt.Errorf("agy: the conversation indexed at %s is not in %s: %w", ref.StoragePath, p.root, provider.ErrNotFound)
+		}
+	}
+	return nil
+}
+
 // PreflightDelete makes DeleteSession's checks without taking the lock file
 // into existence or writing anything.
 func (p *Provider) PreflightDelete(ctx context.Context, ref provider.SessionRef) error {
 	if err := validateSessionID(ref.ID); err != nil {
+		return err
+	}
+	if err := p.requireIndexed(ref); err != nil {
 		return err
 	}
 	if err := refuseOwnConversation(ref.ID); err != nil {

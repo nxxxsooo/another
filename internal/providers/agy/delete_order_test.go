@@ -133,3 +133,30 @@ func summaryRows(t *testing.T, root, id string) (count int) {
 	}
 	return count
 }
+
+func TestDeleteTakesOnlyTheConversationThatWasIndexed(t *testing.T) {
+	requireLifecycleLock(t)
+	indexed, current := t.TempDir(), t.TempDir()
+	const id = "00000000-0000-4000-8000-0000000000b1"
+	old := writeFullConversation(t, indexed, id, "old")
+	kept := writeFullConversation(t, current, id, "kept")
+	t.Setenv("AGY_HOME", current)
+	ref := provider.SessionRef{ID: id, StoragePath: old}
+	check := func(state string) {
+		t.Helper()
+		p := agy.New()
+		for name, err := range map[string]error{"preflight": p.PreflightDelete(context.Background(), ref), "delete": p.DeleteSession(context.Background(), ref)} {
+			if !errors.Is(err, provider.ErrNotFound) {
+				t.Errorf("%s, indexed file %s: %v, want not found", name, state, err)
+			}
+		}
+		if _, err := os.Stat(kept); err != nil {
+			t.Fatalf("the other copy was touched: %v", err)
+		}
+	}
+	check("elsewhere")
+	if err := os.Remove(old); err != nil {
+		t.Fatal(err)
+	}
+	check("gone")
+}

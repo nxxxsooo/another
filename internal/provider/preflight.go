@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -50,4 +51,31 @@ func RefuseRecentlyWritten(path string) error {
 		return Refuse(fmt.Errorf("%s was written in the last %d minutes and may be open in another terminal; try again later", filepath.Base(path), int(RecentWrite.Minutes())))
 	}
 	return nil
+}
+
+// RequireIndexed refuses to delete target unless it is the file the session was
+// indexed from: an agent pointed at another store can hold the same id, and that
+// copy is not the one chosen. movedFrom lists the paths target may have been
+// indexed at before the agent itself moved it. An empty indexed path belongs to
+// a session that was never indexed from a file.
+func RequireIndexed(root, indexed, target string, movedFrom ...string) error {
+	if indexed == "" {
+		return nil
+	}
+	held, err := os.Stat(indexed)
+	if os.IsNotExist(err) && slices.Contains(movedFrom, filepath.Clean(indexed)) {
+		return ResolveInside(root, target)
+	}
+	if err == nil {
+		var taken os.FileInfo
+		if taken, err = os.Stat(target); err == nil && os.SameFile(held, taken) {
+			if err = ResolveInside(root, indexed); err == nil {
+				return nil
+			}
+		}
+	}
+	if err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("%s: %w (%w)", indexed, err, ErrNotFound)
+	}
+	return fmt.Errorf("the session indexed at %s is not in %s: %w", indexed, root, ErrNotFound)
 }

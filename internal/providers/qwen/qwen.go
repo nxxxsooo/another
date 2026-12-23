@@ -718,6 +718,17 @@ func (p *Provider) locate(ref provider.SessionRef) (location, error) {
 	return found, nil
 }
 
+// deletable is locate held to the transcript that was indexed, in whichever
+// archive state Qwen Code has since moved it to.
+func (p *Provider) deletable(ref provider.SessionRef) (location, error) {
+	loc, err := p.locate(ref)
+	if err != nil {
+		return location{}, err
+	}
+	return loc, provider.RequireIndexed(p.projectsRoot(), ref.StoragePath,
+		loc.transcript(ref.ID, loc.archived), loc.transcript(ref.ID, !loc.archived))
+}
+
 func stateOf(chats, id string) (location, bool) {
 	loc := location{chats: chats}
 	for _, archived := range []bool{false, true} {
@@ -829,7 +840,7 @@ func moveIfAbsent(source, target string) {
 }
 
 func (p *Provider) PreflightDelete(_ context.Context, ref provider.SessionRef) error {
-	loc, err := p.locate(ref)
+	loc, err := p.deletable(ref)
 	if err != nil {
 		return err
 	}
@@ -846,7 +857,7 @@ func (p *Provider) PreflightDelete(_ context.Context, ref provider.SessionRef) e
 // hold a session's file-history backups in memory waiting for second thoughts,
 // so the delete is exactly as final as the confirmation says it is.
 func (p *Provider) DeleteSession(_ context.Context, ref provider.SessionRef) error {
-	loc, err := p.locate(ref)
+	loc, err := p.deletable(ref)
 	if err != nil {
 		return err
 	}

@@ -552,7 +552,19 @@ func (p *Provider) deletable(ref provider.SessionRef) (path, id string, err erro
 	if !validSessionID(id) || !p.insideStore(path) {
 		return "", "", fmt.Errorf("codem: refusing to delete outside session store: %s", path)
 	}
-	return path, id, refuseSymlink(path)
+	if err := refuseSymlink(path); err != nil {
+		return "", "", err
+	}
+	// The other archive state of path is where it may have been indexed.
+	dir := filepath.Dir(path)
+	if filepath.Base(dir) == archiveDirName {
+		dir = filepath.Dir(dir)
+	}
+	states := p.activeAndArchived(filepath.Join(dir, filepath.Base(path)))
+	if err := provider.RequireIndexed(p.sessionsRoot(), ref.StoragePath, path, states...); err != nil {
+		return "", "", err
+	}
+	return path, id, nil
 }
 
 // DeleteSession removes the transcript and the working directory CodeM keeps
