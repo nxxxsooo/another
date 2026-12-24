@@ -144,16 +144,12 @@ release:
 
     ## Compatibility
 
-    - **Deleting now refuses a session that may be in use.** This applies to
-      `d` in the browser as well as the new `another delete`. OpenCode V2,
-      Claude Code, Qwen Code, Antigravity and OMP are checked through their own
-      records; Pi keeps none, so a Pi session left open and idle for more than
-      5 minutes is not detected. Close it before deleting.
-    - **Scripts calling `another delete` need `--provider`, full session ids
-      and `--yes`.** `--dry-run` runs the same checks without deleting. See
-      [Deleting from the command line](https://github.com/nxxxsooo/another/blob/main/docs/providers.md#deleting-from-the-command-line).
-    - **Antigravity sessions renamed by an earlier version** can still show
-      their old title in Agent View. Rename them once more to update it.
+    - **Herdr with ghost-complete:** resuming a session with `Enter` now makes
+      Herdr show that session's folder instead of the one another was started
+      in. To switch back after the agent exits, add the one-line zsh hook from
+      the [README](https://github.com/nxxxsooo/another/blob/main/README.en.md).
+      Other terminals behave as before.
+    - No configuration or index changes since v0.38.0.
 
     Coverage gaps are documented per platform: see
     [Linux verification](https://github.com/nxxxsooo/another/blob/main/docs/linux-support.md)
