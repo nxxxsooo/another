@@ -221,9 +221,14 @@ func (m modelState) copyMarked() (tea.Model, tea.Cmd) {
 		if err != nil {
 			continue
 		}
-		commands = append(commands, p.ResumeCommand(provider.WriteResult{
+		command := p.ResumeCommand(provider.WriteResult{
 			SessionID: sm.ID, StoragePath: sm.StoragePath, ProjectPath: sm.ProjectPath,
-		}))
+		})
+		// A session with nothing to resume it, such as a desktop-only one,
+		// contributes no line.
+		if command != "" {
+			commands = append(commands, command)
+		}
 	}
 	if len(commands) == 0 {
 		m.err = txt.copyNoneMarked

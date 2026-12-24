@@ -52,6 +52,7 @@ var providerColors = map[string]lipgloss.Color{
 	"agy":         charm(charmtone.Mustard), // yellow
 	"crush":       charm(charmtone.Dolly),   // pink-coral
 	"omp":         charm(charmtone.Citron),  // chartreuse-yellow
+	"grok":        charm(charmtone.Cumin),   // tan
 }
 
 // providerFallbacks colors an agent this build does not know about. Registry
@@ -59,7 +60,7 @@ var providerColors = map[string]lipgloss.Color{
 // column reads as a rendering fault rather than as a new provider.
 var providerFallbacks = []lipgloss.Color{
 	charm(charmtone.Yam), charm(charmtone.Salmon), charm(charmtone.Lichen),
-	charm(charmtone.Anchovy), charm(charmtone.Orchid), charm(charmtone.Cumin),
+	charm(charmtone.Anchovy), charm(charmtone.Orchid),
 }
 
 // projectColors identifies a project by hue so repeated paths are recognized

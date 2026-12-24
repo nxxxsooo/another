@@ -42,6 +42,18 @@ func (a *App) resumeCmd() *cobra.Command {
 			if !ok {
 				return fmt.Errorf("not migrated to %s yet — run: another migrate %s --to %s -y", to, args[0], to)
 			}
+			// A dedup hit carries no directory, and without it the command
+			// would resume wherever the user happens to be standing.
+			if dup.ProjectPath == "" {
+				target, err := dst.Load(ctx, provider.SessionRef{ID: dup.SessionID, StoragePath: dup.StoragePath})
+				if err != nil {
+					return err
+				}
+				dup.ProjectPath = target.ProjectPath
+				if dup.ProjectPath == "" {
+					dup.ProjectPath = conv.ProjectPath
+				}
+			}
 			if blocker, ok := dst.(provider.ResumeBlocker); ok {
 				if reason := blocker.ResumeUnavailableReason(*dup); reason != "" {
 					return fmt.Errorf("%s", reason)

@@ -15,6 +15,7 @@ import (
 	"github.com/nxxxsooo/another/internal/providers/crush"
 	"github.com/nxxxsooo/another/internal/providers/cursor"
 	"github.com/nxxxsooo/another/internal/providers/doubao"
+	"github.com/nxxxsooo/another/internal/providers/grok"
 	"github.com/nxxxsooo/another/internal/providers/hermes"
 	"github.com/nxxxsooo/another/internal/providers/omp"
 	"github.com/nxxxsooo/another/internal/providers/opencodeunified"
@@ -79,6 +80,7 @@ func newRegistry(allowed map[string]bool) *Registry {
 		crush.New(),
 		omp.New(),
 		doubao.New(),
+		grok.New(),
 	}
 	providers := make([]provider.Provider, 0, len(available))
 	for _, p := range available {
@@ -163,6 +165,7 @@ func CLICommand(id string) string {
 		"crush":       "crush",
 		"omp":         "omp",
 		"doubao":      "doubao",
+		"grok":        "grok",
 	}
 	return commands[NormalizeID(id)]
 }
@@ -224,6 +227,7 @@ func NormalizeID(id string) string {
 		"agy": "agy", "antigravity": "agy", "antigravity-cli": "agy", "antigravity_cli": "agy",
 		"crush": "crush",
 		"omp":   "omp", "oh-my-pi": "omp",
+		"grok": "grok", "grok-build": "grok", "grokbuild": "grok", "xai": "grok",
 	}
 	if v, ok := replacements[id]; ok {
 		return v

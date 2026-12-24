@@ -144,12 +144,25 @@ release:
 
     ## Compatibility
 
-    - **Herdr with ghost-complete:** resuming a session with `Enter` now makes
-      Herdr show that session's folder instead of the one another was started
-      in. To switch back after the agent exits, add the one-line zsh hook from
-      the [README](https://github.com/nxxxsooo/another/blob/main/README.en.md).
-      Other terminals behave as before.
-    - No configuration or index changes since v0.38.0.
+    - **Grok Build is new and off until you select it in `another setup`.**
+      Sessions from the `grok` CLI can be browsed, resumed, renamed, deleted
+      and migrated from and into, on both the standard install
+      (`~/.grok/sessions`) and the unified channel (`~/.grok/agent-host`).
+      Sessions from the Grok Build desktop app are read-only. Archived
+      sessions are not listed, and archiving is not supported. See
+      [Grok Build](https://github.com/nxxxsooo/another/blob/main/docs/providers.md#grok-build).
+    - **Deleting a Grok session is permanent.** A session a running Grok has
+      open is refused, except one running under `grok -p` on the standard
+      install, which leaves no record to check. Close it before deleting.
+    - **Installing the Grok title hook makes Grok ask whether you trust a
+      folder** the first time you open one it has not seen; the hook runs only
+      after you agree. A session another names is marked as named by hand, so
+      Grok stops retitling it.
+    - **The Claude Code title hook no longer acts inside Grok.** Grok runs
+      Claude Code's hooks too; the hook now ignores those calls. Nothing needs
+      reinstalling.
+    - **Setup lists more than nine integrations.** Rows past 9 take the keys
+      `a`, `b` and so on.
 
     Coverage gaps are documented per platform: see
     [Linux verification](https://github.com/nxxxsooo/another/blob/main/docs/linux-support.md)

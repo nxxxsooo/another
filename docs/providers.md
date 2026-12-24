@@ -120,6 +120,37 @@ The optional macOS LaunchAgent listens for native log file changes using OS noti
 
 Short openings such as `test` still receive a policy title with a neutral topic; the model must not invent a development task from the assistant's suggestions. Status records bounded diagnostics without conversation text and always shows the latest managed title, even when a later cross-client event was a no-op. A failed model request leaves the native title intact; a later completion event can retry. Events while the listener is stopped are not replayed automatically.
 
+## Grok Build
+
+**Three stores.** All live under `$GROK_HOME` (default `~/.grok`), and another lists them together as Grok Build without labelling which is which. Which one the `grok` CLI/TUI writes depends on how it was installed:
+
+| Store | Written by |
+| --- | --- |
+| `sessions/<percent-encoded cwd>/<id>/` (`summary.json`, `updates.jsonl`) | The public installer, `https://x.ai/cli/install.sh` (checked with 1.0.116). This is the layout Grok's user guide documents. A directory too long to encode is named by a slug, with its path in a `.cwd` file |
+| `agent-host/sessions/<id>/` (`meta.json`, `session.sqlite`) | The unified build, `https://x.ai/cli/unified/install.sh` (checked with 2.0.25) |
+| `agent-host-daemon/sessions/<id>/` | The Grok Build desktop app; the CLI cannot see it |
+
+One home can hold several of them, for example after switching from the public build to the unified one. Where one session ID is in both CLI stores, the `agent-host` copy is shown. The unified build lists classic sessions and deletes them, but rejected renaming one that it held no copy of.
+
+| | Browse, search, preview, migrate from | Migrate into | Resume | Rename | Delete | Archive |
+|---|:---:|:---:|:---:|:---:|:---:|:---:|
+| CLI/TUI sessions | ✓ | ✓ | ✓ | ✓ | ✓ | — |
+| Desktop app sessions | ✓ | — | — | — | — | — |
+
+**What is shown.** The person's prompts and the model's visible replies. In the classic store they are read from `updates.jsonl`, with each message's own time; turns taken back with `/rewind` are left out, turns before a compaction stay, and a subagent's session is listed under the session that started it. In the agent-host stores they are read from the session's turn list, the same record `grok export` prints. It keeps the turns from before a compaction, so they are shown, searched, exported and migrated too. Where a session has no turn list, as in the desktop app session this was checked against, another reads the message list instead; that is the model's context, so whatever Grok has compacted out of it is missing there. Tool calls, tool results, reasoning, images, the system prompt, and injected context are left out; an attached image may remain as its `[Image #1]` placeholder in the prompt. Sessions that never had a turn, archived sessions, and deleted sessions are not listed, and neither is one that cannot be read. Archiving in the classic build's dashboard does not mark the session's files, so another still lists it, as `grok sessions list` does.
+
+**Changes go through `grok`.** Resume is `grok --resume <id>`, with `GROK_HOME` set in the command when another reads a home other than `~/.grok`. Migration and rename run `grok agent --no-leader stdio` and use its `_x.ai/session/import` and `_x.ai/session/rename` extensions, which Grok does not document; delete runs `grok sessions delete <id>` and cannot be undone. All need the CLI on `PATH`, and none calls a model. Rename and delete act only on a session in the current Grok home.
+
+**Open sessions.** Delete is refused while `active_sessions.json` lists a live process for the session, and on macOS and Linux also while the unified build's session locks are held. A headless `grok` run does not appear in that file, and the classic build holds no lock. **For a classic session run with `grok -p`, or any session on Windows, another cannot establish that no Grok process holds it**, so close it before deleting.
+
+**Automatic titles.** Enable **Grok Build title hook** in `another setup` or run `another integrations install grok`. another writes one file of its own, `$GROK_HOME/hooks/another-title-policy.json`, holding a `Stop` hook; removing the adapter deletes that file. After each completed turn the hook starts the title policy in the background. A title set with `/rename` is kept. Once another has named a session, Grok stops auto-titling it, since Grok treats the new name as a manual one. Desktop app sessions are not named.
+
+**Folder trust.** An interactive Grok session runs this hook only in a trusted folder; your home directory counts as trusted. With a hook installed, Grok asks you to trust each other folder you open it in, so if you had no hooks of your own you will see that question for the first time. Headless `grok -p` runs the hook without asking.
+
+Grok also runs the hooks in `~/.claude/settings.json`. another's Claude Code hook recognizes a Grok session and does nothing there.
+
+**Imported sessions.** Migration goes into whichever CLI store the installed `grok` uses. Neither build keeps another's migration marker, so another writes it to `another-migration.json` inside the session directory; the agent-host import also drops per-message times, which that file then keeps. Deleting the session removes it.
+
 ## Child sessions
 
 Child sessions stay out of the list because their parent leads back to them. When the parent is no longer indexed that reasoning fails, so such a child is listed directly; otherwise only knowing its ID would find it, which is indistinguishable from losing it. It becomes a child again as soon as its parent is indexed. A child thread that records no parent at all stays hidden: Codex's guardian threads are written that way, and they are machine assessments of a requested action rather than anyone's conversation.
