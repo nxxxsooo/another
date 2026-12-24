@@ -107,8 +107,12 @@ func TestDeleteRefusesOpenSession(t *testing.T) {
 		if err := p.DeleteSession(context.Background(), provider.SessionRef{ID: "s1"}); err == nil || !strings.Contains(err.Error(), "has it open") {
 			t.Fatalf("%s: %v", live, err)
 		}
+		if err := p.PreflightDelete(context.Background(), provider.SessionRef{ID: "s1"}); err == nil || !strings.Contains(err.Error(), "has it open") {
+			t.Fatalf("preflight %s: %v", live, err)
+		}
 	}
 	p.liveness = func(int) util.Liveness { return util.ProcessGone }
+	must(t, p.PreflightDelete(context.Background(), provider.SessionRef{ID: "s1"}))
 	must(t, p.DeleteSession(context.Background(), provider.SessionRef{ID: "s1"}))
 }
 

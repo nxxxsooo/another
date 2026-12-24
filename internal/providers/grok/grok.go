@@ -38,6 +38,7 @@ const (
 var (
 	_ provider.PreviewLoader             = (*Provider)(nil)
 	_ provider.SessionDeleter            = (*Provider)(nil)
+	_ provider.DeletePreflighter         = (*Provider)(nil)
 	_ provider.SessionRenamer            = (*Provider)(nil)
 	_ provider.NativeTitler              = (*Provider)(nil)
 	_ provider.WriteCleaner              = (*Provider)(nil)
@@ -550,13 +551,19 @@ func (p *Provider) NativeTitle(ctx context.Context, ref provider.SessionRef) (st
 
 // DeleteSession runs `grok sessions delete`, which is permanent.
 func (p *Provider) DeleteSession(ctx context.Context, ref provider.SessionRef) error {
-	if _, err := p.cliSession(ref); err != nil {
-		return err
-	}
-	if err := p.refuseOpenSession(ref.ID); err != nil {
+	if err := p.PreflightDelete(ctx, ref); err != nil {
 		return err
 	}
 	return p.deleteCLISession(ctx, ref.ID)
+}
+
+// PreflightDelete reports why DeleteSession would refuse: the session is not
+// in this home's CLI store, or a running Grok has it open.
+func (p *Provider) PreflightDelete(_ context.Context, ref provider.SessionRef) error {
+	if _, err := p.cliSession(ref); err != nil {
+		return err
+	}
+	return p.refuseOpenSession(ref.ID)
 }
 
 // refuseOpenSession stops a delete while a Grok process holds the session: by
