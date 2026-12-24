@@ -176,6 +176,12 @@ q         退出
 
 安装 `hc` 且 Herdr 窗口已运行时，`●` 表示本机存活终端报告了完全相同的 OpenCode 原生会话 ID（启动时及按 `s` 时检查）。大写 `H` 会重新核对并聚焦该终端；仍可能需要在 OpenCode 内切换标签。没有存活匹配时，用原生恢复命令新开 Herdr 标签，明确放入当前本机空间；当前空间是远程时使用第一个本机空间。工具缺失、探测失败或匹配不唯一时会报错，不会退而重复启动。远程终端及其他 agent 不在此功能范围；`Enter` 行为不变，不安装设置或钩子。
 
+在 Herdr 里同时使用 ghost-complete 时，按 `Enter` 恢复会话会让 Herdr 显示该会话的项目目录。要在 agent 退出后恢复为 shell 当前目录，在 `~/.zshrc` 加载 ghost-complete shell 集成的那一段之后加一行：
+
+```sh
+(( $+functions[_gc_chpwd] )) && add-zsh-hook precmd _gc_chpwd
+```
+
 界面语言与标题语言是两个独立设置，`auto` 的含义也不同：界面的 `auto` 读终端 locale（`LC_ALL` → `LC_MESSAGES` → `LANG`），`zh` 开头走中文，其余一律英文；标题的 `auto` 看会话内容。CLI 的 `--help`、参数说明和错误信息始终是英文。迁移到 Pi 时补写的那句衔接语（原会话以 assistant 结尾时才写）跟随界面语言，两种写法都能在读回时识别并剥离。
 
 TUI 运行期间会把终端标题设为 `another`（setup 页为 `another setup`），退出时改回当前目录，把终端交给目标 agent 时改成那个 agent 的名字——标签页上写的始终是此刻真正在跑的东西。
