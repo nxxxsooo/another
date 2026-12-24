@@ -11,14 +11,14 @@
 | `internal/cli` | Cobra commands: `list`, `show`, `search`, `migrate`, `resume`, `relocate`, `rename`, `export`, `import`, `index`, `paths`, `providers`, `integrations`, `setup`, `tui`. `App` is the composition root. |
 | `internal/tui` | The session browser: list, pickers, preview, rename, batch titles, relocate, archive, delete, setup. Split by responsibility: `tui.go` (model, run loop), `tui_cmds.go` (async messages and the commands that produce them), `tui_update.go` (one handler per message), `tui_view.go`, `tui_list.go`, `tui_text.go`, `tui_batch*.go`, `setup*.go`. |
 | `internal/provider` | The provider interface, optional capability contracts, shared errors, and the current-session check. |
-| `internal/providers/<id>` | One adapter per agent. Owns that agent's paths, storage format, resume command, and whichever native lifecycle operations it has verified. |
+| `internal/providers/<id>` | One adapter per agent. Owns that agent's paths, storage format, resume command, and whichever native lifecycle operations it has verified. `grok` (Grok Build) is a compatibility adapter over two stores: CLI/TUI sessions can be browsed, searched, previewed, resumed, renamed, deleted, and migrated from and into; desktop app sessions can be browsed, searched, previewed, and migrated from; neither can be archived. |
 | `internal/registry` | Constructs the adapter set, normalizes provider IDs, knows each agent's CLI binary and which agents are compatibility adapters. |
 | `internal/model` | `Conversation`, `Message`, `Summary`, `MigrationMeta`, and the digests. |
 | `internal/index` | SQLite store: discovery reconciliation, FTS5 search, incremental refresh, path aliases, migration dedup records. |
 | `internal/migrate` | The migration engine: context modes, projection, write, verify, rollback, dedup. |
 | `internal/titler` | AI title suggestions through an installed agent CLI, single and batch, and the dynamic-title rule (`Decide`) that says when a title another wrote is due for a refresh. |
 | `internal/titlemark` | The last title another wrote per session, under `~/.config/another/title-marks/`, which is how `rename --if-stale` tells another's titles from a person's. |
-| `internal/integrations` | Adapters another installs into other agents: the OpenCode V2 title plugin, the Pi title extension, the Antigravity and Qwen Code title hooks, and the recall adapters that register `another mcp` (plus the `another` skill for OpenCode) for @ mentions, behind one shared install, compare, and remove path. |
+| `internal/integrations` | Adapters another installs into other agents: the OpenCode V2 title plugin, the Pi title extension, the Antigravity, Qwen Code, and Grok Build title hooks, and the recall adapters that register `another mcp` (plus the `another` skill for OpenCode) for @ mentions, behind one shared install, compare, and remove path. |
 | `internal/recall` | Renders a session as Markdown another agent can read: the bounded excerpt `another context` and MCP reads return, and the full transcript `export --format markdown` writes. |
 | `internal/mcpserver` | `another mcp`: the read-only stdio MCP server that lists the current project's sessions as resources for @ mentions and refuses anything outside that scope. |
 | `internal/config` | Settings file, paths, atomic writes, permissions. |

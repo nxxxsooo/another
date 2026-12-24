@@ -49,6 +49,7 @@ type Integrations struct {
 	ClaudeCodeTitlePolicy bool `json:"claude_code_title_policy,omitempty"`
 	CrushTitlePolicy      bool `json:"crush_title_policy,omitempty"`
 	OMPTitlePolicy        bool `json:"omp_title_policy,omitempty"`
+	GrokTitlePolicy       bool `json:"grok_title_policy,omitempty"`
 	// Recall adapters register another's MCP server with an agent.
 	ClaudeCodeRecall bool `json:"claude_code_recall,omitempty"`
 	OpenCodeRecall   bool `json:"opencode_recall,omitempty"`

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,15 +22,16 @@ type claudeSessionEndPayload struct {
 	TranscriptPath string `json:"transcript_path"`
 }
 
+const maxClaudePayload = 1 << 20
+
 func readClaudeSessionEnd(r io.Reader) (claudeSessionEndPayload, error) {
-	const maxPayload = 1 << 20
-	data, err := io.ReadAll(io.LimitReader(r, maxPayload+1))
+	data, err := io.ReadAll(io.LimitReader(r, maxClaudePayload+1))
 	var payload claudeSessionEndPayload
 	if err != nil {
 		return payload, fmt.Errorf("read SessionEnd payload: %w", err)
 	}
-	if len(data) > maxPayload {
-		return payload, fmt.Errorf("SessionEnd payload exceeds %d bytes", maxPayload)
+	if len(data) > maxClaudePayload {
+		return payload, fmt.Errorf("SessionEnd payload exceeds %d bytes", maxClaudePayload)
 	}
 	if err := json.Unmarshal(data, &payload); err != nil {
 		return payload, fmt.Errorf("invalid SessionEnd payload: %w", err)
@@ -96,7 +98,7 @@ func launchTitleHookWorker(file *os.File, logger *log.Logger, providerCmd, sessi
 	child := exec.Command(exe, args...)
 	child.Stdout, child.Stderr = file, file
 	logger.Printf("queue %s", sessionID)
-	if err := startDetached(child); err != nil {
+	if err := startHookWorker(child); err != nil {
 		logger.Printf("could not launch %s: %v", sessionID, err)
 		return err
 	}
@@ -109,7 +111,17 @@ func queueClaudeTitle(stdin io.Reader, dryRun bool) error {
 		return err
 	}
 	defer func() { _ = file.Close() }()
-	payload, err := readClaudeSessionEnd(stdin)
+	data, err := io.ReadAll(io.LimitReader(stdin, maxClaudePayload+1))
+	if err != nil {
+		logger.Printf("skip: read SessionEnd payload: %v", err)
+		return nil
+	}
+	// Grok Build runs Claude Code's hooks too; its own hook names those.
+	if fromGrok(data) {
+		logger.Printf("skip: payload is from Grok Build")
+		return nil
+	}
+	payload, err := readClaudeSessionEnd(bytes.NewReader(data))
 	if err != nil {
 		logger.Printf("skip: %v", err)
 		return nil
@@ -149,6 +161,9 @@ func claudeCanReplaceNative(transcript string) (bool, error) {
 	}
 	return err == nil, err
 }
+
+// startHookWorker is a variable so tests can see what a hook would launch.
+var startHookWorker = startDetached
 
 func startDetached(cmd *exec.Cmd) error {
 	detachProcess(cmd)

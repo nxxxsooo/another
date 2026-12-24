@@ -16,6 +16,7 @@ func TestNormalizeID(t *testing.T) {
 		"qwen": "qwen", "qwen-code": "qwen", "qwencode": "qwen",
 		"crush": "crush", "CRUSH": "crush",
 		"omp": "omp", "oh-my-pi": "omp", "OH-MY-PI": "omp",
+		"grok": "grok", "grok-build": "grok", "GrokBuild": "grok", "xai": "grok",
 	}
 	for in, want := range cases {
 		if got := registry.NormalizeID(in); got != want {
@@ -95,6 +96,12 @@ func TestRegistryProviders(t *testing.T) {
 	}
 	if got := registry.CLICommand("omp"); got != "omp" {
 		t.Fatalf("omp CLI command = %q", got)
+	}
+	if p, err := reg.Get("grok-build"); err != nil || p.ID() != "grok" || p.DisplayName() != "Grok Build" {
+		t.Fatalf("grok provider missing or misnamed: provider=%v err=%v", p, err)
+	}
+	if got := registry.CLICommand("xai"); got != "grok" {
+		t.Fatalf("grok CLI command = %q", got)
 	}
 	if p, err := reg.Get("doubao"); err != nil || p.DisplayName() != "Doubao" {
 		t.Fatalf("Doubao missing or incorrectly named: %v %v", p, err)

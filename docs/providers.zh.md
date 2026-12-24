@@ -98,6 +98,29 @@ another title-policy doubao --disable
 
 只有 `test` 之类的简短开场也会用中性主题生成合规标题，不根据助手的建议臆造开发任务。状态保留有界诊断，不保存对话正文，并始终显示最近一次受管理的标题，即使后续跨客户端事件没有改名。模型请求失败时保留原生标题，后续完成事件可重试；监听器停止期间的事件不会自动回放。
 
+## Grok Build
+
+**两份存储**。`grok` CLI/TUI 的会话在 `$GROK_HOME/agent-host/sessions/<id>/`（默认 `~/.grok`）。Grok Build 桌面应用另存在 `$GROK_HOME/agent-host-daemon/sessions/<id>/`，CLI 看不到。Another 两份都读（`meta.json` 加只读打开的 `session.sqlite`），统一列在 Grok Build 下，列表里不区分来源。
+
+| | 浏览、搜索、预览、迁出 | 迁入 | 恢复 | 重命名 | 删除 | 归档 |
+|---|:---:|:---:|:---:|:---:|:---:|:---:|
+| CLI/TUI 会话 | ✓ | ✓ | ✓ | ✓ | ✓ | — |
+| 桌面应用会话 | ✓ | — | — | — | — | — |
+
+**显示什么**。用户的提问和模型的可见回复，读自会话的回合列表，与 `grok export` 打印的是同一份记录。它保留压缩之前的回合，因此这些内容同样可预览、搜索、导出和迁移。会话没有回合列表时（验证过的那个桌面应用会话即如此），Another 改读消息列表；那是模型的上下文，Grok 从中压缩掉的内容在这里也看不到。工具调用、工具结果、推理、图片、系统提示和注入的上下文不纳入；附带的图片可能在提问里保留 `[Image #1]` 占位符。从未有过回合、已归档和已删除的会话不列出，读不出来的会话也不列出。
+
+**改动都经由 `grok`**。恢复是 `grok --resume <id>`；Another 读取的不是 `~/.grok` 时，命令里会带上 `GROK_HOME`。迁入和重命名启动 `grok agent --no-leader stdio`，使用 Grok 未公开文档的 `_x.ai/session/import` 与 `_x.ai/session/rename` 扩展；删除执行 `grok sessions delete <id>`，不可撤销。三者都需要 `PATH` 里有 CLI，且都不调用模型。重命名和删除只作用于当前 Grok home 里的会话。
+
+**正在使用的会话**。macOS 与 Linux 上，Grok 的会话锁被持有，或 `active_sessions.json` 里列出的进程仍在运行时，拒绝删除。Windows 没有锁检查，只看 `active_sessions.json`，而无界面运行的 `grok` 不会写入它：**在 Windows 上 Another 无法确认没有 Grok 进程占用该会话**，删除前请先自行关闭。
+
+**自动标题**。在 `another setup` 中打开「Grok Build 标题钩子」，或运行 `another integrations install grok`。Another 只写一个自己的文件 `$GROK_HOME/hooks/another-title-policy.json`，里面是一个 `Stop` 钩子；移除适配器即删除该文件。每个回合完成后，钩子在后台执行标题策略。用 `/rename` 起的标题保留。Another 命名过的会话，Grok 不再自动改标题，因为它把新名字当作手工标题。桌面应用的会话不命名。
+
+**文件夹信任**。交互式 Grok 会话只在受信任的文件夹里运行这个钩子，主目录视为受信任。装了钩子之后，Grok 在打开其他文件夹时会先询问是否信任；如果你原本没有任何钩子，会第一次看到这个询问。无界面的 `grok -p` 直接运行钩子，不询问。
+
+Grok 也会运行 `~/.claude/settings.json` 里的钩子。Another 的 Claude Code 钩子能识别出 Grok 会话，在那里什么也不做。
+
+**迁入的会话**。Grok 的导入不保留 Another 的迁移标记和逐条消息时间，因此 Another 把它们写进会话目录里的 `another-migration.json`，删除会话时一并删除。
+
 ## 子会话
 
 子会话默认不在列表里，因为可以从父会话走到它。父会话已经不在索引里时这个前提就不成立了，这类子会话会直接显示在列表中——否则只有知道 ID 才找得到，和丢了没区别。父会话重新出现后它自动回到子会话。完全没有记录父会话的子线程保持隐藏：Codex 的 guardian 线程就是这样，它们是对某次请求动作的机器评估，不是谁的对话。

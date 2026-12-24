@@ -197,6 +197,39 @@ func TestOMPPluginRowTogglesAndNamesItsDir(t *testing.T) {
 	}
 }
 
+func TestGrokPluginRowTogglesAndNamesItsFile(t *testing.T) {
+	m := pluginFixture(integrations.StateMissing)
+	m.selected["opencode2"] = false
+	m.selected["grok"] = true
+	path := filepath.Join(t.TempDir(), "another-title-policy.json")
+	m.plugins = []SetupPlugin{{
+		Integration: integrations.Grok,
+		Provider:    "grok",
+		Supported:   true,
+		Dir:         path,
+		State:       integrations.StateMissing,
+	}}
+	if m.wantsPlugin(integrations.Grok) {
+		t.Fatal("the grok hook was going to be installed unasked")
+	}
+	next, _ := m.updateTitlePage(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("1")})
+	m = next.(setupModel)
+	if !m.wantsPlugin(integrations.Grok) {
+		t.Fatal("1 did not turn the grok hook on")
+	}
+	for _, text := range []uiText{englishText, chineseText} {
+		if text.setupPluginLabelGrok == "" {
+			t.Fatal("grok row has no label")
+		}
+	}
+	rows := ansi.Strip(m.pluginRows(120, false))
+	for _, want := range []string{txt.setupPluginLabelGrok, "another-title-policy.json"} {
+		if !strings.Contains(rows, want) {
+			t.Fatalf("rows = %q, want %q", rows, want)
+		}
+	}
+}
+
 // A recall row is an opt-in like any other: off until pressed, named for what
 // it does, and saved under its own consent.
 func TestRecallRowStartsOffAndSavesItsOwnConsent(t *testing.T) {
@@ -454,6 +487,18 @@ func integrationTableFixture() setupModel {
 	return m
 }
 
+func TestEveryPluginRowHasAWorkingKey(t *testing.T) {
+	m := integrationTableFixture()
+	for i, p := range m.plugins {
+		before := m.wantsPlugin(p.Integration)
+		next, _ := m.updateTitlePage(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(pluginKeys[i : i+1])})
+		m = next.(setupModel)
+		if m.wantsPlugin(p.Integration) == before {
+			t.Fatalf("%q did not toggle row %d (%s)", pluginKeys[i:i+1], i+1, p.Integration)
+		}
+	}
+}
+
 func TestSetupIntegrationTableAlignment(t *testing.T) {
 	previous := i18n.Current()
 	t.Cleanup(func() { applyLanguage(previous) })
@@ -464,7 +509,7 @@ func TestSetupIntegrationTableAlignment(t *testing.T) {
 			path bool
 		}{
 			{120, 40, true}, {100, 40, true}, {80, 40, true},
-			{48, 40, true}, {80, 20, false}, {48, 20, false},
+			{48, 42, true}, {80, 20, false}, {48, 20, false},
 		} {
 			t.Run(fmt.Sprintf("%s/%dx%d", lang, tc.w, tc.h), func(t *testing.T) {
 				m := integrationTableFixture()
@@ -489,7 +534,7 @@ func TestSetupIntegrationTableAlignment(t *testing.T) {
 						continue
 					}
 					rows++
-					if key := strings.TrimSpace(strings.Split(line, "│")[1]); !strings.HasPrefix(key, fmt.Sprintf("%d ", rows)) {
+					if key := strings.TrimSpace(strings.Split(line, "│")[1]); !strings.HasPrefix(key, pluginKeys[rows-1:rows]+" ") {
 						t.Fatalf("row %d lost its toggle key: %q", rows, line)
 					}
 					state, _ := pluginState(m.plugins[rows-1].State)

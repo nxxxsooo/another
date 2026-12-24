@@ -98,6 +98,29 @@ The optional macOS LaunchAgent listens for native log file changes using OS noti
 
 Short openings such as `test` still receive a policy title with a neutral topic; the model must not invent a development task from the assistant's suggestions. Status records bounded diagnostics without conversation text and always shows the latest managed title, even when a later cross-client event was a no-op. A failed model request leaves the native title intact; a later completion event can retry. Events while the listener is stopped are not replayed automatically.
 
+## Grok Build
+
+**Two stores.** The `grok` CLI/TUI keeps sessions in `$GROK_HOME/agent-host/sessions/<id>/` (default `~/.grok`). The Grok Build desktop app keeps its own in `$GROK_HOME/agent-host-daemon/sessions/<id>/`, which the CLI cannot see. another reads both (`meta.json` plus `session.sqlite`, opened read-only) and lists them under one Grok Build; the list does not label which is which.
+
+| | Browse, search, preview, migrate from | Migrate into | Resume | Rename | Delete | Archive |
+|---|:---:|:---:|:---:|:---:|:---:|:---:|
+| CLI/TUI sessions | ✓ | ✓ | ✓ | ✓ | ✓ | — |
+| Desktop app sessions | ✓ | — | — | — | — | — |
+
+**What is shown.** The person's prompts and the model's visible replies, read from the session's turn list, the same record `grok export` prints. It keeps the turns from before a compaction, so they are shown, searched, exported and migrated too. Where a session has no turn list, as in the desktop app session this was checked against, another reads the message list instead; that is the model's context, so whatever Grok has compacted out of it is missing there. Tool calls, tool results, reasoning, images, the system prompt, and injected context are left out; an attached image may remain as its `[Image #1]` placeholder in the prompt. Sessions that never had a turn, archived sessions, and deleted sessions are not listed, and neither is one that cannot be read.
+
+**Changes go through `grok`.** Resume is `grok --resume <id>`, with `GROK_HOME` set in the command when another reads a home other than `~/.grok`. Migration and rename run `grok agent --no-leader stdio` and use its `_x.ai/session/import` and `_x.ai/session/rename` extensions, which Grok does not document; delete runs `grok sessions delete <id>` and cannot be undone. All need the CLI on `PATH`, and none calls a model. Rename and delete act only on a session in the current Grok home.
+
+**Open sessions.** On macOS and Linux, delete is refused while Grok's session locks are held or `active_sessions.json` lists a live process. Windows has no lock check, only `active_sessions.json`, and a headless `grok` run does not appear there: **on Windows another cannot establish that no Grok process holds a session**, so close it before deleting.
+
+**Automatic titles.** Enable **Grok Build title hook** in `another setup` or run `another integrations install grok`. another writes one file of its own, `$GROK_HOME/hooks/another-title-policy.json`, holding a `Stop` hook; removing the adapter deletes that file. After each completed turn the hook starts the title policy in the background. A title set with `/rename` is kept. Once another has named a session, Grok stops auto-titling it, since Grok treats the new name as a manual one. Desktop app sessions are not named.
+
+**Folder trust.** An interactive Grok session runs this hook only in a trusted folder; your home directory counts as trusted. With a hook installed, Grok asks you to trust each other folder you open it in, so if you had no hooks of your own you will see that question for the first time. Headless `grok -p` runs the hook without asking.
+
+Grok also runs the hooks in `~/.claude/settings.json`. another's Claude Code hook recognizes a Grok session and does nothing there.
+
+**Imported sessions.** Grok's import keeps neither another's migration marker nor per-message times, so another writes them to `another-migration.json` inside the session directory. Deleting the session removes it.
+
 ## Child sessions
 
 Child sessions stay out of the list because their parent leads back to them. When the parent is no longer indexed that reasoning fails, so such a child is listed directly; otherwise only knowing its ID would find it, which is indistinguishable from losing it. It becomes a child again as soon as its parent is indexed. A child thread that records no parent at all stays hidden: Codex's guardian threads are written that way, and they are machine assessments of a requested action rather than anyone's conversation.

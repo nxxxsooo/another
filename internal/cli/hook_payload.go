@@ -40,3 +40,14 @@ func parseHookPayload(data []byte) (id string, idle bool, err error) {
 	}
 	return id, idle, nil
 }
+
+// fromGrok reports a payload Grok Build sent. It names the event in camelCase
+// beside the snake_case keys it copies from Claude Code, which only sends the
+// latter. The environment is not consulted: a Claude Code started from a Grok
+// shell could inherit GROK_SESSION_ID.
+func fromGrok(data []byte) bool {
+	var payload struct {
+		Event string `json:"hookEventName"`
+	}
+	return json.Unmarshal(data, &payload) == nil && payload.Event != ""
+}

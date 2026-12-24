@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"sort"
-	"strconv"
 	"strings"
 
 	"github.com/charmbracelet/bubbles/spinner"
@@ -485,7 +484,11 @@ func (m setupModel) wantsPlugin(id string) bool {
 	return m.pluginWanted[id]
 }
 
-// togglePlugin flips the row a number key names. The keys are positional: the
+// pluginKeys names the adapter rows in order. Past the ninth a row takes a
+// letter, since a two-digit number is not one key press.
+const pluginKeys = "123456789abc"
+
+// togglePlugin flips the row a key names. The keys are positional: the
 // row prints the digit that works on it, so a row that appears or disappears
 // with the agent selection cannot leave a stale key behind.
 func (m setupModel) togglePlugin(nth int) setupModel {
@@ -528,6 +531,8 @@ func pluginLabel(id string) string {
 		return txt.setupPluginLabelCrush
 	case integrations.OMP:
 		return txt.setupPluginLabelOMP
+	case integrations.Grok:
+		return txt.setupPluginLabelGrok
 	case integrations.ClaudeCodeRecall:
 		return txt.setupRecallLabelClaude
 	case integrations.OpenCodeRecall:
@@ -588,7 +593,7 @@ func (m setupModel) pluginRows(width int, compact bool) string {
 		p := plugins[i]
 		key, mark := "", mutedStyle.Render("○")
 		if m.pluginToggleable(p.Integration) {
-			key = accentStyle.Render(strconv.Itoa(i + 1))
+			key = accentStyle.Render(pluginKeys[i : i+1])
 		}
 		if m.wantsPlugin(p.Integration) {
 			mark = okStyle.Render("●")
@@ -889,15 +894,11 @@ func (m setupModel) updateTitlePage(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "right":
 		m.langCursor = (m.langCursor + 1) % len(languages)
 		return m, nil
-	case "1", "2", "3", "4", "5", "6", "7", "8", "9":
-		// The model name is typed on its own page, so digits are free here.
+	case "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c":
+		// The model name is typed on its own page, so these keys are free here.
 		// One key per row means the second adapter did not need a cursor of
-		// its own, and the row prints the digit that works on it.
-		nth, err := strconv.Atoi(msg.String())
-		if err != nil {
-			return m, nil
-		}
-		return m.togglePlugin(nth - 1), nil
+		// its own, and the row prints the key that works on it.
+		return m.togglePlugin(strings.Index(pluginKeys, msg.String())), nil
 	case "enter":
 		if m.titleCursor <= 0 {
 			// Suggestions are off, so there is no model to choose.
@@ -1140,6 +1141,11 @@ func (m setupModel) titlePageBody(panel lipgloss.Style, width int) string {
 			if budget < 1 {
 				foot = strings.TrimPrefix(m.titleFoot(width, true, true), "\n")
 				budget = m.height - lipgloss.Height(panel.Render(head+foot))
+			}
+			// The title line goes before an adapter row does.
+			if budget < 1 {
+				head = ""
+				budget = m.height - lipgloss.Height(panel.Render(foot))
 			}
 		}
 	}

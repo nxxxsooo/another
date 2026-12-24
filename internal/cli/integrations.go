@@ -228,6 +228,8 @@ func adapterLabel(adapter integrations.Adapter) string {
 		return "Claude Code title hook"
 	case integrations.Crush:
 		return "Crush title hook"
+	case integrations.Grok:
+		return "Grok Build title hook"
 	case integrations.OMP:
 		return "OMP title extension"
 	case integrations.ClaudeCodeRecall:

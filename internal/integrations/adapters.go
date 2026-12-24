@@ -100,6 +100,15 @@ var adapters = []Adapter{
 		Remove:    RemoveOMP,
 		Consent:   func(i *config.Integrations) *bool { return &i.OMPTitlePolicy },
 	},
+	{
+		ID:        Grok,
+		Provider:  "grok",
+		ConfigDir: func(context.Context) string { return GrokConfigDir() },
+		Status:    GrokTitleStatus,
+		Install:   InstallGrokTitle,
+		Remove:    RemoveGrokTitle,
+		Consent:   func(i *config.Integrations) *bool { return &i.GrokTitlePolicy },
+	},
 }
 
 // Adapters lists every adapter another ships: the title adapters, then the
