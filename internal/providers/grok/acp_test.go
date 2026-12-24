@@ -187,13 +187,19 @@ func TestCLIIsBounded(t *testing.T) {
 			} else if !errors.Is(err, context.DeadlineExceeded) {
 				t.Fatalf("err = %v", err)
 			}
-			if runtime.GOOS == "windows" {
-				return // only the direct child is killed there
-			}
 			data, err := os.ReadFile(pidFile)
 			must(t, err)
 			pid, err := strconv.Atoi(string(data))
 			must(t, err)
+			if runtime.GOOS == "windows" {
+				// Only the direct child is killed there. Stop the descendant
+				// here, or it holds the test binary open after the run.
+				if descendant, err := os.FindProcess(pid); err == nil {
+					_ = descendant.Kill()
+					_, _ = descendant.Wait()
+				}
+				return
+			}
 			for deadline := time.Now().Add(5 * time.Second); util.ProcessLiveness(pid) != util.ProcessGone; time.Sleep(20 * time.Millisecond) {
 				if time.Now().After(deadline) {
 					t.Fatalf("descendant %d still running", pid)
