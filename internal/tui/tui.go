@@ -403,6 +403,7 @@ func run(reg *registry.Registry, idx *index.Store, engine *migrate.Engine, initi
 func launchResume(command, target, project string) error {
 	shell := defaultShell()
 	fmt.Fprintln(os.Stderr, command)
+	reportResumeDirectory(os.Stdout, project)
 	if target != "claude-code" {
 		return replaceProcess(shell, command)
 	}
