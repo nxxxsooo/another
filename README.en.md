@@ -204,6 +204,12 @@ From `v0.20.0`, rename and delete sit on `r` and `d`, and refresh moved to `s`. 
 
 With `hc` and a running Herdr window, `●` marks an exact native OpenCode session ID reported by a live local terminal (checked at startup and on `s`). Uppercase `H` rechecks and focuses that terminal; you may still need to switch its internal OpenCode tab. If no live match exists, it opens the saved native session in a new tab in the active local space, or the first local space when the active space is remote. Missing tools, unavailable probes, and ambiguous matches report an error rather than launching a duplicate. Remote terminals and other agents are excluded; `Enter` is unchanged. No settings or hooks are installed.
 
+When ghost-complete runs inside Herdr, resuming with `Enter` makes Herdr show the session's project folder. To return to the shell's own folder after the agent exits, add this line to `~/.zshrc` below the block that loads ghost-complete's shell integration:
+
+```sh
+(( $+functions[_gc_chpwd] )) && add-zsh-hook precmd _gc_chpwd
+```
+
 The interface language and the title language are separate settings, and their `auto` means different things: the interface follows the terminal's locale (`LC_ALL` → `LC_MESSAGES` → `LANG`, where a `zh` tag selects Chinese and everything else selects English), while a title follows the session it names. The CLI's `--help`, flag descriptions, and error messages stay English. The bridge sentence written into Pi when a migrated conversation ends on an assistant turn follows the interface language, and both wordings are recognized and stripped when the session is read back.
 
 While the TUI runs it sets the terminal title to `another`, or `another setup` on the setup screen. On exit the title goes back to the working directory, and handing the terminal to another agent names that agent instead, so the tab always says what is actually running in it.
