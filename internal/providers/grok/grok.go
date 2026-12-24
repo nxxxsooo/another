@@ -1,6 +1,6 @@
-// Package grok reads Grok Build's two agent-host session stores: the one the
-// grok CLI and TUI use, and the separate one of the Grok Build desktop app,
-// which the CLI cannot see.
+// Package grok reads Grok Build's three session stores: the classic one of the
+// publicly installed CLI, the agent-host one of the unified build, and the
+// separate one of the Grok Build desktop app, which the CLI cannot see.
 package grok
 
 import (
@@ -49,8 +49,8 @@ var (
 // importOrigin is what Grok records on a session its import created.
 const importOrigin = "migrated-from-renderer-cas"
 
-// Provider adapts both stores. Reads go to the files; every change goes
-// through the grok binary and touches only the CLI store.
+// Provider adapts the stores. Reads go to the files; every change goes through
+// the grok binary and touches only the two CLI stores.
 type Provider struct {
 	root       string
 	lookPath   func(string) (string, error)
@@ -92,13 +92,14 @@ func (p *Provider) desktopSessionsRoot() string {
 
 func (p *Provider) DefaultPaths() []provider.PathSpec {
 	return []provider.PathSpec{
-		{Label: "sessions", Path: p.sessionsRoot(), Env: "GROK_HOME"},
+		{Label: "sessions", Path: p.classicRoot(), Env: "GROK_HOME"},
+		{Label: "agent-host sessions", Path: p.sessionsRoot(), Env: "GROK_HOME"},
 		{Label: "desktop app sessions", Path: p.desktopSessionsRoot(), Env: "GROK_HOME"},
 	}
 }
 
 func (p *Provider) Installed() bool {
-	for _, root := range []string{p.sessionsRoot(), p.desktopSessionsRoot()} {
+	for _, root := range []string{p.classicRoot(), p.sessionsRoot(), p.desktopSessionsRoot()} {
 		if _, err := os.Stat(root); err == nil {
 			return true
 		}
@@ -120,9 +121,9 @@ func sameDir(a, b string) bool {
 	return err == nil && os.SameFile(first, second)
 }
 
-// pointsAt reports whether a storage path is the database of the session in dir.
-func pointsAt(storagePath, dir string) bool {
-	return filepath.Base(storagePath) == storeName && sameDir(filepath.Dir(storagePath), dir)
+// pointsAt reports whether a storage path is that of the session in dir.
+func (p *Provider) pointsAt(storagePath, dir string) bool {
+	return filepath.Base(storagePath) == filepath.Base(p.storagePath(dir)) && sameDir(filepath.Dir(storagePath), dir)
 }
 
 // realSession reports whether dir holds a session in place: neither it nor its
@@ -145,6 +146,14 @@ func (p *Provider) storeOf(storagePath string) (desktop, foreign bool) {
 		return false, false
 	}
 	root := filepath.Dir(filepath.Dir(storagePath))
+	if filepath.Base(storagePath) == updatesName {
+		root = filepath.Dir(root)
+		if sameDir(root, p.classicRoot()) {
+			return false, false
+		}
+		_, err := os.Stat(root)
+		return false, err == nil
+	}
 	switch {
 	case sameDir(root, p.desktopSessionsRoot()):
 		return true, false
@@ -245,9 +254,14 @@ func sourceStamp(dir, transcript string) (time.Time, int64, error) {
 
 func (p *Provider) Discover(ctx context.Context, opts provider.DiscoverOpts) ([]model.Summary, error) {
 	var out []model.Summary
-	// The CLI copy wins should one ID ever exist in both stores.
-	for priority, root := range []string{p.desktopSessionsRoot(), p.sessionsRoot()} {
-		found, err := p.discoverStore(ctx, root, priority, opts)
+	// Should one ID exist in several stores, the agent-host copy wins over the
+	// classic one, and either over the desktop app's.
+	for _, store := range []func() ([]model.Summary, error){
+		func() ([]model.Summary, error) { return p.discoverStore(ctx, p.desktopSessionsRoot(), 0, opts) },
+		func() ([]model.Summary, error) { return p.discoverClassic(ctx, 1, opts) },
+		func() ([]model.Summary, error) { return p.discoverStore(ctx, p.sessionsRoot(), 2, opts) },
+	} {
+		found, err := store()
 		if err != nil {
 			return nil, err
 		}
@@ -333,19 +347,27 @@ func (p *Provider) summarize(ctx context.Context, id, dir string, opts provider.
 	}, nil
 }
 
-// sessionDir locates a session in one of this provider's two stores. A storage
+// sessionDir locates a session in one of this provider's stores. A storage
 // path, when given, must name that very session: a row indexed from another
 // Grok home must not reach the one with the same ID here.
 func (p *Provider) sessionDir(ref provider.SessionRef) (string, error) {
 	if !sessionIDPattern.MatchString(ref.ID) {
 		return "", provider.ErrNotFound
 	}
-	for _, root := range []string{p.sessionsRoot(), p.desktopSessionsRoot()} {
-		dir := filepath.Join(root, ref.ID)
-		if ref.StoragePath != "" && !pointsAt(ref.StoragePath, dir) {
+	classic, err := p.classicDirs(ref.ID)
+	if err != nil {
+		return "", err
+	}
+	dirs := append([]string{filepath.Join(p.sessionsRoot(), ref.ID)}, classic...)
+	for _, dir := range append(dirs, filepath.Join(p.desktopSessionsRoot(), ref.ID)) {
+		if ref.StoragePath != "" && !p.pointsAt(ref.StoragePath, dir) {
 			continue
 		}
-		if realSession(dir) && !tombstoned(root, ref.ID) {
+		if p.isClassic(dir) {
+			if realClassicSession(dir) && !p.classicTombstoned(ref.ID) {
+				return dir, nil
+			}
+		} else if realSession(dir) && !tombstoned(filepath.Dir(dir), ref.ID) {
 			return dir, nil
 		}
 	}
@@ -367,6 +389,9 @@ func (p *Provider) loadRef(ctx context.Context, ref provider.SessionRef, limit i
 	dir, err := p.sessionDir(ref)
 	if err != nil {
 		return nil, err
+	}
+	if p.isClassic(dir) {
+		return p.loadClassic(ref.ID, dir, limit)
 	}
 	meta, err := readMeta(dir)
 	if err != nil {
@@ -496,12 +521,18 @@ func (p *Provider) Capabilities(ref provider.SessionRef) provider.SessionCapabil
 	return provider.SessionCapabilities{Rename: true, Delete: true}
 }
 
-// cliSession resolves a ref to a session the grok binary can change: one in
-// this home's CLI store whose metadata agrees on its ID.
+// cliSession resolves a ref to a session the grok binary can change: one in a
+// CLI store of this home whose metadata agrees on its ID.
 func (p *Provider) cliSession(ref provider.SessionRef) (string, error) {
 	dir, err := p.sessionDir(ref)
 	if err != nil {
 		return "", fmt.Errorf("grok: no session %s in %s: %w", ref.ID, p.root, err)
+	}
+	if p.isClassic(dir) {
+		if _, err := readClassicSummary(dir); err != nil {
+			return "", err
+		}
+		return dir, nil
 	}
 	if !sameDir(filepath.Dir(dir), p.sessionsRoot()) {
 		return "", fmt.Errorf("grok: %s belongs to the Grok Build desktop app; change it in the app", ref.ID)
@@ -517,11 +548,16 @@ func (p *Provider) cliSession(ref provider.SessionRef) (string, error) {
 }
 
 // TitleIsManual reports a title set with /rename or through the rename method,
-// which Grok records in a file of its own and stops replacing itself.
+// which Grok records, in the summary or in a file of its own, and stops
+// replacing itself.
 func (p *Provider) TitleIsManual(ref provider.SessionRef) (bool, error) {
 	dir, err := p.cliSession(ref)
 	if err != nil {
 		return false, err
+	}
+	if p.isClassic(dir) {
+		summary, err := readClassicSummary(dir)
+		return summary.TitleIsManual, err
 	}
 	_, err = os.Stat(filepath.Join(dir, "grok-manual-title"))
 	if os.IsNotExist(err) {
@@ -534,6 +570,10 @@ func (p *Provider) NativeTitle(ctx context.Context, ref provider.SessionRef) (st
 	dir, err := p.sessionDir(ref)
 	if err != nil {
 		return "", err
+	}
+	if p.isClassic(dir) {
+		summary, err := readClassicSummary(dir)
+		return summary.title(), err
 	}
 	meta, err := readMeta(dir)
 	if err != nil {
@@ -554,11 +594,15 @@ func (p *Provider) DeleteSession(ctx context.Context, ref provider.SessionRef) e
 	if err := p.PreflightDelete(ctx, ref); err != nil {
 		return err
 	}
-	return p.deleteCLISession(ctx, ref.ID)
+	dir, err := p.cliSession(ref)
+	if err != nil {
+		return err
+	}
+	return p.deleteCLISession(ctx, ref.ID, dir)
 }
 
 // PreflightDelete reports why DeleteSession would refuse: the session is not
-// in this home's CLI store, or a running Grok has it open.
+// in a CLI store of this home, or a running Grok has it open.
 func (p *Provider) PreflightDelete(_ context.Context, ref provider.SessionRef) error {
 	if _, err := p.cliSession(ref); err != nil {
 		return err
@@ -602,7 +646,9 @@ func (p *Provider) refuseOpenSession(id string) error {
 	return nil
 }
 
-func (p *Provider) deleteCLISession(ctx context.Context, id string) error {
+// deleteCLISession has grok delete id, and checks that dir went when it is
+// given.
+func (p *Provider) deleteCLISession(ctx context.Context, id, dir string) error {
 	path, err := p.lookPath("grok")
 	if err != nil {
 		return fmt.Errorf("grok: delete needs the grok CLI on PATH: %w", err)
@@ -610,8 +656,11 @@ func (p *Provider) deleteCLISession(ctx context.Context, id string) error {
 	if err := p.runCLI(ctx, path, "sessions", "delete", id); err != nil {
 		return err
 	}
-	if _, err := os.Stat(filepath.Join(p.sessionsRoot(), id)); err == nil && !tombstoned(p.sessionsRoot(), id) {
-		return fmt.Errorf("grok: the CLI reported success but session %s is still in %s", id, p.sessionsRoot())
+	if dir == "" {
+		return nil
+	}
+	if _, err := os.Stat(dir); err == nil && !tombstoned(p.sessionsRoot(), id) {
+		return fmt.Errorf("grok: the CLI reported success but session %s is still in %s", id, filepath.Dir(dir))
 	}
 	return nil
 }

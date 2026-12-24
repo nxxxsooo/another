@@ -98,9 +98,8 @@ func TestRealGrok(t *testing.T) {
 	if title, err := p.NativeTitle(ctx, ref); err != nil || title != "Renamed ｜ integration" {
 		t.Fatalf("title = %q err=%v", title, err)
 	}
-	manual, err := os.ReadFile(filepath.Join(filepath.Dir(found.StoragePath), "grok-manual-title"))
-	if err != nil || string(manual) != "Renamed ｜ integration" {
-		t.Fatalf("manual title = %q err=%v", manual, err)
+	if manual, err := p.TitleIsManual(ref); err != nil || !manual {
+		t.Fatalf("manual = %v err=%v", manual, err)
 	}
 	t.Log("renamed, and the title is marked manual")
 	if err := p.DeleteSession(ctx, ref); err != nil {

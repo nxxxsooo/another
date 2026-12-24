@@ -122,18 +122,26 @@ Short openings such as `test` still receive a policy title with a neutral topic;
 
 ## Grok Build
 
-**Two stores.** The `grok` CLI/TUI keeps sessions in `$GROK_HOME/agent-host/sessions/<id>/` (default `~/.grok`). The Grok Build desktop app keeps its own in `$GROK_HOME/agent-host-daemon/sessions/<id>/`, which the CLI cannot see. another reads both (`meta.json` plus `session.sqlite`, opened read-only) and lists them under one Grok Build; the list does not label which is which.
+**Three stores.** All live under `$GROK_HOME` (default `~/.grok`), and another lists them together as Grok Build without labelling which is which. Which one the `grok` CLI/TUI writes depends on how it was installed:
+
+| Store | Written by |
+| --- | --- |
+| `sessions/<percent-encoded cwd>/<id>/` (`summary.json`, `updates.jsonl`) | The public installer, `https://x.ai/cli/install.sh` (checked with 1.0.116). This is the layout Grok's user guide documents. A directory too long to encode is named by a slug, with its path in a `.cwd` file |
+| `agent-host/sessions/<id>/` (`meta.json`, `session.sqlite`) | The unified build, `https://x.ai/cli/unified/install.sh` (checked with 2.0.25) |
+| `agent-host-daemon/sessions/<id>/` | The Grok Build desktop app; the CLI cannot see it |
+
+One home can hold several of them, for example after switching from the public build to the unified one. Where one session ID is in both CLI stores, the `agent-host` copy is shown. The unified build lists classic sessions and deletes them, but rejected renaming one that it held no copy of.
 
 | | Browse, search, preview, migrate from | Migrate into | Resume | Rename | Delete | Archive |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|
 | CLI/TUI sessions | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | Desktop app sessions | ✓ | — | — | — | — | — |
 
-**What is shown.** The person's prompts and the model's visible replies, read from the session's turn list, the same record `grok export` prints. It keeps the turns from before a compaction, so they are shown, searched, exported and migrated too. Where a session has no turn list, as in the desktop app session this was checked against, another reads the message list instead; that is the model's context, so whatever Grok has compacted out of it is missing there. Tool calls, tool results, reasoning, images, the system prompt, and injected context are left out; an attached image may remain as its `[Image #1]` placeholder in the prompt. Sessions that never had a turn, archived sessions, and deleted sessions are not listed, and neither is one that cannot be read.
+**What is shown.** The person's prompts and the model's visible replies. In the classic store they are read from `updates.jsonl`, with each message's own time; turns taken back with `/rewind` are left out, turns before a compaction stay, and a subagent's session is listed under the session that started it. In the agent-host stores they are read from the session's turn list, the same record `grok export` prints. It keeps the turns from before a compaction, so they are shown, searched, exported and migrated too. Where a session has no turn list, as in the desktop app session this was checked against, another reads the message list instead; that is the model's context, so whatever Grok has compacted out of it is missing there. Tool calls, tool results, reasoning, images, the system prompt, and injected context are left out; an attached image may remain as its `[Image #1]` placeholder in the prompt. Sessions that never had a turn, archived sessions, and deleted sessions are not listed, and neither is one that cannot be read. Archiving in the classic build's dashboard does not mark the session's files, so another still lists it, as `grok sessions list` does.
 
 **Changes go through `grok`.** Resume is `grok --resume <id>`, with `GROK_HOME` set in the command when another reads a home other than `~/.grok`. Migration and rename run `grok agent --no-leader stdio` and use its `_x.ai/session/import` and `_x.ai/session/rename` extensions, which Grok does not document; delete runs `grok sessions delete <id>` and cannot be undone. All need the CLI on `PATH`, and none calls a model. Rename and delete act only on a session in the current Grok home.
 
-**Open sessions.** On macOS and Linux, delete is refused while Grok's session locks are held or `active_sessions.json` lists a live process. Windows has no lock check, only `active_sessions.json`, and a headless `grok` run does not appear there: **on Windows another cannot establish that no Grok process holds a session**, so close it before deleting.
+**Open sessions.** Delete is refused while `active_sessions.json` lists a live process for the session, and on macOS and Linux also while the unified build's session locks are held. A headless `grok` run does not appear in that file, and the classic build holds no lock. **For a classic session run with `grok -p`, or any session on Windows, another cannot establish that no Grok process holds it**, so close it before deleting.
 
 **Automatic titles.** Enable **Grok Build title hook** in `another setup` or run `another integrations install grok`. another writes one file of its own, `$GROK_HOME/hooks/another-title-policy.json`, holding a `Stop` hook; removing the adapter deletes that file. After each completed turn the hook starts the title policy in the background. A title set with `/rename` is kept. Once another has named a session, Grok stops auto-titling it, since Grok treats the new name as a manual one. Desktop app sessions are not named.
 
@@ -141,7 +149,7 @@ Short openings such as `test` still receive a policy title with a neutral topic;
 
 Grok also runs the hooks in `~/.claude/settings.json`. another's Claude Code hook recognizes a Grok session and does nothing there.
 
-**Imported sessions.** Grok's import keeps neither another's migration marker nor per-message times, so another writes them to `another-migration.json` inside the session directory. Deleting the session removes it.
+**Imported sessions.** Migration goes into whichever CLI store the installed `grok` uses. Neither build keeps another's migration marker, so another writes it to `another-migration.json` inside the session directory; the agent-host import also drops per-message times, which that file then keeps. Deleting the session removes it.
 
 ## Child sessions
 

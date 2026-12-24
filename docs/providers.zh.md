@@ -122,18 +122,26 @@ another title-policy doubao --disable
 
 ## Grok Build
 
-**两份存储**。`grok` CLI/TUI 的会话在 `$GROK_HOME/agent-host/sessions/<id>/`（默认 `~/.grok`）。Grok Build 桌面应用另存在 `$GROK_HOME/agent-host-daemon/sessions/<id>/`，CLI 看不到。Another 两份都读（`meta.json` 加只读打开的 `session.sqlite`），统一列在 Grok Build 下，列表里不区分来源。
+**三份存储**。都在 `$GROK_HOME`（默认 `~/.grok`）下，Another 统一列在 Grok Build 下，列表里不区分来源。`grok` CLI/TUI 写哪一份取决于安装方式：
+
+| 存储 | 由谁写入 |
+| --- | --- |
+| `sessions/<百分号编码的 cwd>/<id>/`（`summary.json`、`updates.jsonl`） | 公开安装脚本 `https://x.ai/cli/install.sh`（以 1.0.116 验证）。这是 Grok 用户手册记载的布局。目录名编码过长时改用短名，原路径写在 `.cwd` 文件里 |
+| `agent-host/sessions/<id>/`（`meta.json`、`session.sqlite`） | 统一版 `https://x.ai/cli/unified/install.sh`（以 2.0.25 验证） |
+| `agent-host-daemon/sessions/<id>/` | Grok Build 桌面应用，CLI 看不到 |
+
+同一个 home 可能同时有多份，比如从公开版换到统一版之后。同一会话 ID 在两份 CLI 存储里都有时，显示 `agent-host` 那一份。统一版能列出并删除经典布局的会话，但对自己没有副本的经典会话拒绝重命名。
 
 | | 浏览、搜索、预览、迁出 | 迁入 | 恢复 | 重命名 | 删除 | 归档 |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|
 | CLI/TUI 会话 | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | 桌面应用会话 | ✓ | — | — | — | — | — |
 
-**显示什么**。用户的提问和模型的可见回复，读自会话的回合列表，与 `grok export` 打印的是同一份记录。它保留压缩之前的回合，因此这些内容同样可预览、搜索、导出和迁移。会话没有回合列表时（验证过的那个桌面应用会话即如此），Another 改读消息列表；那是模型的上下文，Grok 从中压缩掉的内容在这里也看不到。工具调用、工具结果、推理、图片、系统提示和注入的上下文不纳入；附带的图片可能在提问里保留 `[Image #1]` 占位符。从未有过回合、已归档和已删除的会话不列出，读不出来的会话也不列出。
+**显示什么**。用户的提问和模型的可见回复。经典布局读 `updates.jsonl`，带每条消息自己的时间；`/rewind` 撤回的回合不显示，压缩之前的回合保留，子代理会话挂在发起它的会话之下。agent-host 布局读会话的回合列表，与 `grok export` 打印的是同一份记录。它保留压缩之前的回合，因此这些内容同样可预览、搜索、导出和迁移。会话没有回合列表时（验证过的那个桌面应用会话即如此），Another 改读消息列表；那是模型的上下文，Grok 从中压缩掉的内容在这里也看不到。工具调用、工具结果、推理、图片、系统提示和注入的上下文不纳入；附带的图片可能在提问里保留 `[Image #1]` 占位符。从未有过回合、已归档和已删除的会话不列出，读不出来的会话也不列出。经典版在 dashboard 里归档不会在会话文件上留标记，Another 仍会列出它，`grok sessions list` 也是如此。
 
 **改动都经由 `grok`**。恢复是 `grok --resume <id>`；Another 读取的不是 `~/.grok` 时，命令里会带上 `GROK_HOME`。迁入和重命名启动 `grok agent --no-leader stdio`，使用 Grok 未公开文档的 `_x.ai/session/import` 与 `_x.ai/session/rename` 扩展；删除执行 `grok sessions delete <id>`，不可撤销。三者都需要 `PATH` 里有 CLI，且都不调用模型。重命名和删除只作用于当前 Grok home 里的会话。
 
-**正在使用的会话**。macOS 与 Linux 上，Grok 的会话锁被持有，或 `active_sessions.json` 里列出的进程仍在运行时，拒绝删除。Windows 没有锁检查，只看 `active_sessions.json`，而无界面运行的 `grok` 不会写入它：**在 Windows 上 Another 无法确认没有 Grok 进程占用该会话**，删除前请先自行关闭。
+**正在使用的会话**。`active_sessions.json` 里列出的进程仍在运行时拒绝删除；macOS 与 Linux 上，统一版的会话锁被持有时也拒绝。无界面运行的 `grok` 不会写入该文件，经典版也不持有锁。**经典布局里用 `grok -p` 运行的会话，以及 Windows 上的任何会话，Another 无法确认没有 Grok 进程占用**，删除前请先自行关闭。
 
 **自动标题**。在 `another setup` 中打开「Grok Build 标题钩子」，或运行 `another integrations install grok`。Another 只写一个自己的文件 `$GROK_HOME/hooks/another-title-policy.json`，里面是一个 `Stop` 钩子；移除适配器即删除该文件。每个回合完成后，钩子在后台执行标题策略。用 `/rename` 起的标题保留。Another 命名过的会话，Grok 不再自动改标题，因为它把新名字当作手工标题。桌面应用的会话不命名。
 
@@ -141,7 +149,7 @@ another title-policy doubao --disable
 
 Grok 也会运行 `~/.claude/settings.json` 里的钩子。Another 的 Claude Code 钩子能识别出 Grok 会话，在那里什么也不做。
 
-**迁入的会话**。Grok 的导入不保留 Another 的迁移标记和逐条消息时间，因此 Another 把它们写进会话目录里的 `another-migration.json`，删除会话时一并删除。
+**迁入的会话**。迁移进入已安装的 `grok` 所用的那份 CLI 存储。两个版本都不保留 Another 的迁移标记，因此 Another 把它写进会话目录里的 `another-migration.json`；agent-host 的导入还会丢掉逐条消息时间，也记在这个文件里。删除会话时一并删除。
 
 ## 子会话
 

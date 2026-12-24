@@ -13,9 +13,10 @@ import (
 	"github.com/nxxxsooo/another/internal/util"
 )
 
-// sidecarName holds another's migration marker. Grok's import keeps neither
-// unknown summary fields nor per-message times, so both live beside the session,
-// where `grok sessions delete` removes them with it.
+// sidecarName holds another's migration marker. Grok does not keep unknown
+// summary fields, and its agent-host import keeps no per-message times, so what
+// is lost lives beside the session, where `grok sessions delete` removes it
+// too.
 const sidecarName = "another-migration.json"
 
 type sidecar struct {

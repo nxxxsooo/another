@@ -124,6 +124,7 @@ type fakeAgent struct {
 	refuse  bool
 	mangle  bool
 	closed  bool
+	classic bool
 }
 
 func (f *fakeAgent) Call(_ context.Context, method string, params, result any) error {
@@ -155,6 +156,11 @@ func (f *fakeAgent) Call(_ context.Context, method string, params, result any) e
 	case "_x.ai/session/import":
 		if f.refuse {
 			response = `{"imported":false}`
+			break
+		}
+		if f.classic {
+			classicImport(f.t, f.root, data, f.mangle)
+			response = `{"imported":true}`
 			break
 		}
 		var roles, texts []string
@@ -218,6 +224,11 @@ func (f *fakeAgent) Call(_ context.Context, method string, params, result any) e
 	case "_x.ai/session/state":
 		response = `{"summary":{"info":{"id":"` + request.SessionID + `"}}}`
 	case "_x.ai/session/rename":
+		if f.classic {
+			classicRename(f.t, f.root, request.SessionID, request.Title)
+			response = `{"success":true}`
+			break
+		}
 		path := filepath.Join(f.root, cliStoreDir, "sessions", request.SessionID, "meta.json")
 		var meta map[string]any
 		raw, err := os.ReadFile(path)
@@ -246,6 +257,11 @@ func withFake(t *testing.T, root string, fake *fakeAgent, deleted *[]string) *Pr
 		id := args[len(args)-1]
 		*deleted = append(*deleted, id)
 		must(t, os.RemoveAll(filepath.Join(root, cliStoreDir, "sessions", id)))
+		classic, err := filepath.Glob(filepath.Join(root, classicStoreDir, "*", id))
+		must(t, err)
+		for _, dir := range classic {
+			must(t, os.RemoveAll(dir))
+		}
 		return nil
 	})
 	p.startAgent = func(context.Context, string) (agent, error) { return fake, nil }

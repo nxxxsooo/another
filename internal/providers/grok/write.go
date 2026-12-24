@@ -17,8 +17,8 @@ import (
 
 const agentTimeout = 2 * time.Minute
 
-// Write imports a conversation into the CLI store through Grok's own ACP
-// extension, then reads it back.
+// Write imports a conversation through Grok's own ACP extension, which puts it
+// in whichever CLI store that Grok uses, then reads it back from there.
 func (p *Provider) Write(ctx context.Context, conv *model.Conversation, opts provider.WriteOpts) (*provider.WriteResult, error) {
 	var messages []model.Message
 	for _, m := range conv.Messages {
@@ -38,11 +38,11 @@ func (p *Provider) Write(ctx context.Context, conv *model.Conversation, opts pro
 	if err != nil {
 		return nil, err
 	}
-	id, dir, err := p.unusedID()
+	id, err := p.unusedID()
 	if err != nil {
 		return nil, err
 	}
-	result := &provider.WriteResult{SessionID: id, StoragePath: filepath.Join(dir, storeName), ProjectPath: project}
+	result := &provider.WriteResult{SessionID: id, ProjectPath: project}
 	if opts.DryRun {
 		return result, nil
 	}
@@ -82,10 +82,14 @@ func (p *Provider) Write(ctx context.Context, conv *model.Conversation, opts pro
 		err = fmt.Errorf("grok: import: %w", cmp.Or(err, closeErr, errors.New("no result")))
 		// No answer: the session is ours to remove only if it is plainly what
 		// an import leaves.
-		if _, statErr := os.Lstat(dir); os.IsNotExist(statErr) {
+		dir, findErr := p.landed(id)
+		if findErr != nil {
+			return nil, errors.Join(err, findErr)
+		}
+		if dir == "" {
 			return nil, err
 		}
-		if meta, metaErr := readMeta(dir); metaErr == nil && meta.SessionID == id && meta.Origin == importOrigin {
+		if p.leftByImport(dir) {
 			return rollback(err)
 		}
 		return nil, fmt.Errorf("%w; the outcome is unknown and %s may have been left behind", err, dir)
@@ -96,7 +100,23 @@ func (p *Provider) Write(ctx context.Context, conv *model.Conversation, opts pro
 	if state.Summary.Info.ID != id {
 		return rollback(fmt.Errorf("grok: imported session %s is not readable back", id))
 	}
-	stored, err := readStore(runCtx, result.StoragePath, "", readOpts{dropPlaceholder: messages[0].Role == model.RoleAssistant})
+	dir, err := p.landed(id)
+	if err != nil {
+		return rollback(err)
+	}
+	if dir == "" {
+		// Grok says it made the session, so it is asked to remove it.
+		cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), agentTimeout)
+		defer stop()
+		return nil, errors.Join(fmt.Errorf("grok: imported session %s is in none of the stores under %s and may have been left behind", id, p.root), p.deleteCLISession(cleanup, id, ""))
+	}
+	result.StoragePath = p.storagePath(dir)
+	var stored storedSession
+	if p.isClassic(dir) {
+		stored.messages, err = readUpdates(result.StoragePath)
+	} else {
+		stored, err = readStore(runCtx, result.StoragePath, "", readOpts{dropPlaceholder: messages[0].Role == model.RoleAssistant})
+	}
 	if err != nil {
 		return rollback(errors.Join(fmt.Errorf("grok: read back %s: %w", id, err), closeErr))
 	}
@@ -108,29 +128,72 @@ func (p *Provider) Write(ctx context.Context, conv *model.Conversation, opts pro
 			return rollback(fmt.Errorf("grok: message %d changed on import", i+1))
 		}
 	}
-	if !realSession(dir) || !sameDir(filepath.Dir(dir), p.sessionsRoot()) {
+	if found, err := p.sessionDir(provider.SessionRef{ID: id, StoragePath: result.StoragePath}); err != nil || found != dir {
 		return nil, fmt.Errorf("grok: %s is no longer a session directory in the store; it was left as it is", dir)
 	}
-	if err := writeSidecar(dir, model.NewMigrationMeta(conv), messages, stored.ids); err != nil {
+	// The classic store keeps each message's time itself; only the marker needs
+	// a place beside it.
+	recorded := messages
+	if p.isClassic(dir) {
+		recorded = nil
+	}
+	if err := writeSidecar(dir, model.NewMigrationMeta(conv), recorded, stored.ids); err != nil {
 		return rollback(errors.Join(err, closeErr))
 	}
 	return result, nil
 }
 
-// unusedID picks an ID nothing in the CLI store has had.
-func (p *Provider) unusedID() (id, dir string, err error) {
+// unusedID picks an ID neither CLI store has had.
+func (p *Provider) unusedID() (string, error) {
 	for range 3 {
-		id = p.newID()
-		dir = filepath.Join(p.sessionsRoot(), id)
-		_, err := os.Lstat(dir)
-		if err != nil && !os.IsNotExist(err) {
-			return "", "", err
+		id := p.newID()
+		dir, err := p.landed(id)
+		if err != nil {
+			return "", err
 		}
-		if err != nil && !tombstoned(p.sessionsRoot(), id) {
-			return id, dir, nil
+		if dir == "" && !tombstoned(p.sessionsRoot(), id) {
+			return id, nil
 		}
 	}
-	return "", "", fmt.Errorf("grok: could not find an unused session ID in %s", p.sessionsRoot())
+	return "", fmt.Errorf("grok: could not find an unused session ID in %s", p.root)
+}
+
+// landed is where a CLI store holds id, or empty.
+func (p *Provider) landed(id string) (string, error) {
+	dir := filepath.Join(p.sessionsRoot(), id)
+	_, err := os.Lstat(dir)
+	if err == nil {
+		return dir, nil
+	}
+	if !os.IsNotExist(err) {
+		return "", err
+	}
+	classic, err := p.classicDirs(id)
+	if err != nil || len(classic) == 0 {
+		return "", err
+	}
+	return classic[0], nil
+}
+
+// leftByImport reports a directory that is plainly what an import of this ID
+// leaves, and nothing more.
+func (p *Provider) leftByImport(dir string) bool {
+	id := filepath.Base(dir)
+	if !p.isClassic(dir) {
+		meta, err := readMeta(dir)
+		return err == nil && meta.SessionID == id && meta.Origin == importOrigin
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	for _, entry := range entries {
+		if name := entry.Name(); name != summaryName && name != updatesName {
+			return false
+		}
+	}
+	_, err = readClassicSummary(dir)
+	return err == nil
 }
 
 func importParams(id, project string, conv *model.Conversation, messages []model.Message) map[string]any {
@@ -173,7 +236,7 @@ func importParams(id, project string, conv *model.Conversation, messages []model
 			"timestamp": at.Unix(), "method": "session/update",
 			"params": map[string]any{"sessionId": id, "update": map[string]any{
 				"sessionUpdate": kind, "content": map[string]any{"type": "text", "text": text},
-			}},
+			}, "_meta": map[string]any{"agentTimestampMs": at.UnixMilli()}},
 		})
 	}
 	for i, m := range messages {
@@ -196,33 +259,44 @@ func (p *Provider) CleanupWrite(ctx context.Context, r provider.WriteResult) err
 	if !sessionIDPattern.MatchString(r.SessionID) {
 		return fmt.Errorf("grok: refusing cleanup of invalid session id %q", r.SessionID)
 	}
-	dir := filepath.Join(p.sessionsRoot(), r.SessionID)
-	if _, err := os.Lstat(dir); os.IsNotExist(err) {
-		if desktop, foreign := p.storeOf(r.StoragePath); !desktop && !foreign {
-			return nil
+	foreign := fmt.Errorf("grok: refusing cleanup of %q, which is not session %s in a CLI store", r.StoragePath, r.SessionID)
+	if r.StoragePath == "" {
+		if dir, err := p.landed(r.SessionID); err != nil || dir != "" {
+			return errors.Join(foreign, err)
 		}
+		return nil
 	}
-	if r.StoragePath == "" || !pointsAt(r.StoragePath, dir) {
-		return fmt.Errorf("grok: refusing cleanup of %q, which is not session %s in the CLI store", r.StoragePath, r.SessionID)
+	dir := filepath.Dir(r.StoragePath)
+	inStore := p.isClassic(dir) || sameDir(filepath.Dir(dir), p.sessionsRoot())
+	if !inStore || filepath.Base(dir) != r.SessionID || !p.pointsAt(r.StoragePath, dir) {
+		return foreign
+	}
+	if _, err := os.Lstat(dir); os.IsNotExist(err) {
+		return nil
 	}
 	if info, err := os.Lstat(filepath.Join(dir, sidecarName)); err != nil || !info.Mode().IsRegular() {
 		return fmt.Errorf("grok: refusing cleanup of %s: another did not write it", r.SessionID)
 	}
-	return p.removeSession(ctx, r.SessionID)
+	return p.remove(ctx, r.SessionID, dir)
 }
 
-// removeSession deletes a session an import of ours created.
+// removeSession deletes a session an import of ours created, wherever it is.
 func (p *Provider) removeSession(ctx context.Context, id string) error {
-	if _, err := os.Lstat(filepath.Join(p.sessionsRoot(), id)); os.IsNotExist(err) {
-		return nil
+	dir, err := p.landed(id)
+	if err != nil || dir == "" {
+		return err
 	}
-	if _, err := p.cliSession(provider.SessionRef{ID: id}); err != nil {
+	return p.remove(ctx, id, dir)
+}
+
+func (p *Provider) remove(ctx context.Context, id, dir string) error {
+	if _, err := p.cliSession(provider.SessionRef{ID: id, StoragePath: p.storagePath(dir)}); err != nil {
 		return err
 	}
 	if err := p.refuseOpenSession(id); err != nil {
 		return err
 	}
-	return p.deleteCLISession(ctx, id)
+	return p.deleteCLISession(ctx, id, dir)
 }
 
 // RenameSession uses Grok's own rename, which also marks the title as chosen by
@@ -250,12 +324,21 @@ func (p *Provider) RenameSession(ctx context.Context, ref provider.SessionRef, t
 	if !response.Success {
 		return fmt.Errorf("grok: rename of %s was not accepted", ref.ID)
 	}
-	meta, err := readMeta(dir)
+	var stored string
+	if p.isClassic(dir) {
+		var summary classicSummary
+		summary, err = readClassicSummary(dir)
+		stored = summary.GeneratedTitle
+	} else {
+		var meta sessionMeta
+		meta, err = readMeta(dir)
+		stored = meta.Title
+	}
 	if err != nil {
 		return errors.Join(err, closeErr)
 	}
-	if meta.Title != title {
-		return errors.Join(fmt.Errorf("grok: rename reported success but the title is %q", meta.Title), closeErr)
+	if stored != title {
+		return errors.Join(fmt.Errorf("grok: rename reported success but the title is %q", stored), closeErr)
 	}
 	return nil
 }

@@ -249,7 +249,7 @@ OpenCode V2 正式版与 V1 历史会话共用一个 `opencode` provider。anoth
 
 OpenCode V2 会话要等当前回合结束后才能归档。已归档会话的子会话在默认列表中保持隐藏。
 
-持续实测范围是 **Pi、OpenCode、Claude Code、Codex、Antigravity 和 Qwen Code**；这六个进入每次发布的回归检查。Crush、OMP（oh-my-pi）与 CodeM 在 setup 中平铺提供，Doubao 作为显式启用的 macOS 云端适配器提供；它们保留适配并在各自回归测试中覆盖，但不承诺每个版本都在维护者环境完成全量端到端实测。Grok Build 同属兼容适配器。`grok` CLI/TUI 会话支持浏览、搜索、预览、恢复、重命名、删除以及迁入和迁出；桌面应用的会话在单独的存储里，只支持浏览、搜索、预览和迁出；两者都不支持归档。Cursor、CommandCode 和 Hermes 的适配代码仍在，已有配置可继续使用，但 setup 不再向新用户提供这三项。首次 setup 不会根据本机残留数据自动全选，必须由用户手动选择要索引和展示的 agent。
+持续实测范围是 **Pi、OpenCode、Claude Code、Codex、Antigravity 和 Qwen Code**；这六个进入每次发布的回归检查。Crush、OMP（oh-my-pi）与 CodeM 在 setup 中平铺提供，Doubao 作为显式启用的 macOS 云端适配器提供；它们保留适配并在各自回归测试中覆盖，但不承诺每个版本都在维护者环境完成全量端到端实测。Grok Build 同属兼容适配器。`grok` CLI/TUI 会话（公开版的 `sessions/` 布局和统一版的 `agent-host/` 布局都支持）支持浏览、搜索、预览、恢复、重命名、删除以及迁入和迁出；桌面应用的会话在单独的存储里，只支持浏览、搜索、预览和迁出；两者都不支持归档。Cursor、CommandCode 和 Hermes 的适配代码仍在，已有配置可继续使用，但 setup 不再向新用户提供这三项。首次 setup 不会根据本机残留数据自动全选，必须由用户手动选择要索引和展示的 agent。
 
 从 `v0.15.8` 起，agent 数据根目录的环境变量（`CLAUDE_CONFIG_DIR`、`CODEX_HOME`、`QWEN_HOME` 等）指向系统临时目录正下方时会回落到真实的用户目录。围绕一次 agent 运行搭沙盒的工具——记忆类插件拉起 Claude Code 做会话整理是已知的一例——会把一次性临时目录当成 agent 的家目录，连同你的设置和钩子一起复制进去；沙盒会话结束时，钩子里跑的 another 继承了那套环境，就曾把整个会话列表换成工具自己的内部会话，这些行事后还删不掉。沙盒目录现在不再被当作真实数据根，正常通过环境变量搬家不受影响；被旧版本污染过的列表跑一次 `another index rebuild` 即可恢复。
 
