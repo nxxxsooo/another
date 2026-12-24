@@ -29,12 +29,6 @@ func openJournal() *journal.Store {
 	return st
 }
 
-func providerRef(sm model.Summary) provider.SessionRef {
-	return provider.SessionRef{
-		ID: sm.ID, Provider: sm.Provider, StoragePath: sm.StoragePath, ProjectPath: sm.ProjectPath,
-	}
-}
-
 func journalEntry(action journal.Action, sm model.Summary) journal.Entry {
 	now := time.Now()
 	return journal.Entry{
@@ -71,50 +65,6 @@ func recordRename(st *journal.Store, sm model.Summary, newTitle string) {
 	e.After = newTitle
 	e.Revertible = true
 	_ = st.Record(e)
-}
-
-// snapshotForDelete captures the bytes of a session about to be removed, so the
-// delete can be reversed after another exits. It returns the entry that will
-// describe the delete; the caller records it only once the delete has landed,
-// so a failed delete never leaves a claim it happened. A snapshot the provider
-// supports but cannot produce aborts the delete: silently removing a session
-// non-recoverably would defeat the reason the capture exists.
-func snapshotForDelete(ctx context.Context, st *journal.Store, p provider.Provider, sm model.Summary) (journal.Entry, error) {
-	e := journalEntry(journal.ActionDelete, sm)
-	if st == nil {
-		return e, nil
-	}
-	snapshotter, ok := p.(provider.SessionSnapshotter)
-	if !ok {
-		return e, nil
-	}
-	snap, err := snapshotter.SnapshotSession(ctx, providerRef(sm))
-	if err != nil {
-		return e, err
-	}
-	data, err := snap.Encode()
-	if err != nil {
-		return e, err
-	}
-	if err := st.SaveSnapshot(e.ID, data); err != nil {
-		return e, err
-	}
-	e.Revertible = true
-	return e, nil
-}
-
-func recordDelete(st *journal.Store, e journal.Entry) {
-	if st == nil {
-		return
-	}
-	_ = st.Record(e)
-}
-
-func dropDeleteSnapshot(st *journal.Store, e journal.Entry) {
-	if st == nil || !e.Revertible {
-		return
-	}
-	st.DropSnapshot(e.ID)
 }
 
 // recordDeleteUndo marks a journaled delete as reversed when the one-step undo

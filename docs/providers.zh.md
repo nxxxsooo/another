@@ -22,6 +22,24 @@ Antigravity 的归档就是这样一格：它的存储里根本没有归档这�
 
 撤销机会只在当前列表内有效：Another 不留自己的回收站，按 `Esc` 即刻放弃，如果 agent 已经往同一路径写了新内容，也绝不覆盖。
 
+## 用命令行删除
+
+`another delete <session-id>...` 是 `d` 的非交互形式，走同样的原生删除，记入同一份操作历史。在终端里会先列出将删除的会话并询问，只有 `y` 或 `yes` 表示同意。没有这个询问时（`--yes`、`--json` 或没有终端）必须给出 `--provider` 和完整的会话 ID，实际删除还需要 `--yes`。`--dry-run` 做同样的检查，不改动任何东西。每个会话报告为 `deleted`、`would-delete`、`refused`、`not-found` 或 `failed`；一条失败不影响其余，只要有一条没删掉，退出码就非零。删掉了但没记入历史的会话带 `warning`。
+
+`d` 和 `another delete` 都会拒绝可能正在使用的会话：
+
+- 正在运行的会话及其父会话；
+- **OpenCode V2**：该会话或任一子会话在共享服务里有正在执行的轮次，或者无法向服务查询；
+- **Claude Code**：存活进程在 `sessions/<pid>.json` 里记为打开的会话；
+- **Pi**，以及不写这种记录的 Claude Code 版本：转录在最近 5 分钟内写过。打开着但闲置更久的 Pi 会话检测不到：Pi 不留运行记录，进程列表里也看不到它的参数，删除前请先关掉；
+- **Qwen Code、Antigravity、OMP**：它们自己的锁或运行记录标明打开中的会话。
+
+删除 Pi 和 Claude Code 会话时还会检查：索引里的文件现在仍是这个会话，并且解析符号链接后仍在该 agent 的存储目录内。
+
+OpenCode 删除会话时会连同子会话一起删除。其他 agent 只删指定的那一个，留下的子会话会单独列出。
+
+历史只保留最近 50 份删除快照、30 天，所以一次删除超过 50 个 Claude Code 或 Pi 会话时，较早的快照会被挤掉，包括同一次删除里的。
+
 ## Claude Code
 
 **退出会话时更新标题**。在 `another setup` 中启用「Claude Code 标题钩子」，或运行 `another integrations install claude-code-title-policy`。钩子在后台运行标题策略，保留用 `/rename` 手工起的标题。状态、移除方式和日志位置见[钩子说明](../integrations/claude-code-title-hook/README.md)。
@@ -49,6 +67,10 @@ Antigravity 的归档就是这样一格：它的存储里根本没有归档这�
 **正在运行的会话会被拒绝**。Qwen Code 用转录旁边的 runtime sidecar 标记活着的会话，并且拒绝归档这样的会话；Another 读同一份 sidecar，归档和删除都拒绝——进程正在往这个文件追加内容，把文件从它下面挪走会丢掉正在进行的这一轮。sidecar 如果是另一台机器写的，一律按「活着」处理：本机的 pid 说明不了那边的进程。
 
 **Off-chain 标题与 `.title.json` sidecar**。即使 `custom_title` 写在不同于最新消息链的 off-chain 分支或 `.title.json` sidecar 里，Another 也会正确回读，原生改名时会同步更新对应标题状态。运行 `another integrations install qwen` 会写入后台分离执行的 `another title-policy qwen` Stop 钩子，避免后台命名阻塞交互回合。
+
+## Antigravity
+
+**改名会显示在 Agent View。** Agent View 从 `conversation_summaries.db` 的 `raw_summary` 记录里读标题，所以改名除了写标注文件和 `title` 列，也会改写记录里的两处标题。记录的其余内容逐字节保留；Another 解析不了的记录原样不动。
 
 ## Crush
 
@@ -124,6 +146,14 @@ Grok 也会运行 `~/.claude/settings.json` 里的钩子。Another 的 Claude Co
 ## 子会话
 
 子会话默认不在列表里，因为可以从父会话走到它。父会话已经不在索引里时这个前提就不成立了，这类子会话会直接显示在列表中——否则只有知道 ID 才找得到，和丢了没区别。父会话重新出现后它自动回到子会话。完全没有记录父会话的子线程保持隐藏：Codex 的 guardian 线程就是这样，它们是对某次请求动作的机器评估，不是谁的对话。
+
+**委派运行**。一个工具让某个 agent 替另一个 agent 干活时（例如 OpenCode relay 启动 Antigravity 的 print 会话），留下的是普通的顶层会话，因为干活的 agent 不知道有父会话。启动方可以在首条提示词的第一行写明：
+
+```
+[another:delegated parent=opencode:ses_123]
+```
+
+`parent` 以 `provider:id` 指明发起会话，可以省略。agent 自己加在前面的模式命令（如 Antigravity 的 `/plan`）会被跳过；标记出现在提示词其他位置不起作用。这样的会话是所指父会话的子会话，父会话可以属于另一个 agent，并遵循上面的规则：父会话在索引里就隐藏，不在了就列出，没写父会话则保持隐藏。没有原生标题时，标题取自标记之后的提示词。目前 Antigravity 会话支持这个标记。
 
 ## 目录已不存在的会话
 

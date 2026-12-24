@@ -313,6 +313,9 @@ func (m modelState) onDeleteDone(msg deleteDoneMsg) (tea.Model, tea.Cmd) {
 		m.restoreDeleted = nil
 		m.lastDeletedEntryID = ""
 	}
+	if msg.warning != "" {
+		m.status += errStyle.Render(txt.historyNotRecorded)
+	}
 	m.sources = sourceChips(m.reg, msg.counts)
 	if m.sourceIdx >= len(m.sources) {
 		m.sourceIdx = 0

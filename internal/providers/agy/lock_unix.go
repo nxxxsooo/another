@@ -41,6 +41,32 @@ func acquireConversationLock(path string) (release func() error, active bool, er
 	}, false, nil
 }
 
+// probeConversationLock reports whether the presence lock is held, without
+// creating the file.
+func probeConversationLock(path string) (bool, error) {
+	file, err := os.Open(path)
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = file.Close() }()
+	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		if err == syscall.EWOULDBLOCK || err == syscall.EAGAIN {
+			return true, nil
+		}
+		return false, err
+	}
+	return false, syscall.Flock(int(file.Fd()), syscall.LOCK_UN)
+}
+
+// writableDir reports whether entries of dir can be removed, without writing.
+func writableDir(dir string) error {
+	const writeAndSearch = 0x2 | 0x1 // W_OK | X_OK
+	return syscall.Access(dir, writeAndSearch)
+}
+
 // describeLockHolder names the process that already holds a presence lock.
 //
 // "Currently active" is true of the lock and useless to the reader: the window

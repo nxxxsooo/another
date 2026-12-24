@@ -10,6 +10,7 @@ import (
 	"github.com/nxxxsooo/another/internal/model"
 	"github.com/nxxxsooo/another/internal/provider"
 	"github.com/nxxxsooo/another/internal/registry"
+	"github.com/nxxxsooo/another/internal/sessiondelete"
 )
 
 // histProvider records what the native operations were asked to do, so a revert
@@ -85,14 +86,17 @@ func TestDeleteIsRecoverableThroughTheJournal(t *testing.T) {
 	reg := registry.NewWith(hp)
 	st := openJournal()
 	sm := histSummary()
-	entry, err := snapshotForDelete(context.Background(), st, hp, sm)
-	if err != nil {
+	if _, err := sessiondelete.Delete(context.Background(), st, nil, hp, sm, false); err != nil {
 		t.Fatal(err)
 	}
+	recorded, err := st.Entries()
+	if err != nil || len(recorded) != 1 {
+		t.Fatalf("entries = %+v, %v", recorded, err)
+	}
+	entry := recorded[0]
 	if !entry.Revertible {
 		t.Fatal("a snapshotted delete must be marked recoverable")
 	}
-	recordDelete(st, entry)
 
 	msg := revertEntryCmd(context.Background(), reg, nil, st, entry)().(historyRevertedMsg)
 	if msg.err != nil {
@@ -114,8 +118,8 @@ func TestSnapshotFailureAbortsDelete(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	hp := &histProvider{failSnap: true}
 	st := openJournal()
-	if _, err := snapshotForDelete(context.Background(), st, hp, histSummary()); err == nil {
-		t.Fatal("a snapshot failure did not abort the delete")
+	if _, err := sessiondelete.Delete(context.Background(), st, nil, hp, histSummary(), false); err == nil || hp.deleted {
+		t.Fatalf("a snapshot failure did not abort the delete: %v", err)
 	}
 }
 

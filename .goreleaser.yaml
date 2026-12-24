@@ -144,21 +144,16 @@ release:
 
     ## Compatibility
 
-    - **`/ref` in OpenCode Desktop is rebuilt for OpenCode 2.6.** The
-      Desktop part is now a `plugin.toml` interface that OpenCode 2.6 or later
-      loads; the prebuilt bundle older releases installed is removed on
-      upgrade, and OpenCode 2.5 Desktop no longer gets the picker. Picking a
-      conversation opens a comment step with a short preview of it, and
-      Shift+Enter (or a row's quote button) quotes without a comment. Refresh
-      the installed plugin after upgrading with
-      `another integrations install opencode --kind recall`; Desktop then
-      asks you to enable it. The web UI does not load plugin interfaces, and
-      in Desktop `/ref` needs an existing conversation.
-    - **Known limits of the Desktop picker.** Its dialog has a fixed size
-      rather than following the window, and your comment is inserted into the
-      composer text after the quote card, not into the card's own comment
-      editor.
-    - **The terminal `/ref` is unchanged.**
+    - **Deleting now refuses a session that may be in use.** This applies to
+      `d` in the browser as well as the new `another delete`. OpenCode V2,
+      Claude Code, Qwen Code, Antigravity and OMP are checked through their own
+      records; Pi keeps none, so a Pi session left open and idle for more than
+      5 minutes is not detected. Close it before deleting.
+    - **Scripts calling `another delete` need `--provider`, full session ids
+      and `--yes`.** `--dry-run` runs the same checks without deleting. See
+      [Deleting from the command line](https://github.com/nxxxsooo/another/blob/main/docs/providers.md#deleting-from-the-command-line).
+    - **Antigravity sessions renamed by an earlier version** can still show
+      their old title in Agent View. Rename them once more to update it.
 
     Coverage gaps are documented per platform: see
     [Linux verification](https://github.com/nxxxsooo/another/blob/main/docs/linux-support.md)

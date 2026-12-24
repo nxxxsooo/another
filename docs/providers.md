@@ -22,6 +22,24 @@ It depends on who owns the session, and the confirmation says which case you are
 
 The offer lasts only as long as the list. `another` keeps no trash directory of its own, `Esc` gives it up on the spot, and a path the agent has since written to again is never overwritten.
 
+## Deleting from the command line
+
+`another delete <session-id>...` is the non-interactive form of `d`, with the same native delete and the same action history. In a terminal it lists what will go and asks; only `y` or `yes` agrees. Without that prompt (`--yes`, `--json`, or no terminal) it needs `--provider` and full session ids, and deleting also needs `--yes`. `--dry-run` runs the same checks and changes nothing. Each session is reported as `deleted`, `would-delete`, `refused`, `not-found`, or `failed`; one failure does not stop the rest, and the exit status is non-zero if any was not deleted. A session deleted without a history entry carries a `warning`.
+
+Both `d` and `another delete` refuse a session that may be in use:
+
+- the running session and its parents;
+- **OpenCode V2**: the session or any child of it with a turn running in the shared service, or when the service cannot be asked;
+- **Claude Code**: a session that a live process records as open in `sessions/<pid>.json`;
+- **Pi**, and Claude Code builds that keep no such record: a transcript written in the last 5 minutes. A Pi session left open and idle for longer is not detected: Pi keeps no record of it and hides its arguments from the process list, so close it before deleting;
+- **Qwen Code, Antigravity, OMP**: a session their own lock or runtime record marks as open.
+
+Pi and Claude Code deletes also check that the indexed file still holds that session and, with symlinks followed, still sits inside the agent's store.
+
+OpenCode deletes a session's child sessions along with it. Other agents remove only the session named, and a child they leave behind is listed on its own.
+
+History keeps the newest 50 delete snapshots for 30 days, so deleting more than 50 Claude Code or Pi sessions at once evicts the earlier ones, including ones from the same run.
+
 ## Claude Code
 
 **Titles update at session exit.** Enable **Claude Code title hook** in `another setup` or run `another integrations install claude-code-title-policy`. The hook runs the title policy in the background and preserves titles set with `/rename`. See the [hook guide](../integrations/claude-code-title-hook/README.md) for status, removal, and logs.
@@ -49,6 +67,10 @@ The offer lasts only as long as the list. `another` keeps no trash directory of 
 **A running session is refused.** Qwen Code marks a live session with a runtime sidecar beside the transcript and refuses to archive one; `another` reads the same sidecar and refuses both archive and delete, because moving the file out from under a process that is appending to it loses the turn in flight. A sidecar written on another machine counts as live, since a pid here says nothing about a process there.
 
 **Off-chain titles and `.title.json` sidecars.** Manual and automatic titles recorded in off-chain `custom_title` JSONL entries and `.title.json` sidecars are read back without getting shadowed by older on-chain messages, and native renames update both cleanly. `another integrations install qwen` installs the detached `another title-policy qwen` Stop hook so background naming does not stall interactive turns.
+
+## Antigravity
+
+**Rename reaches Agent View.** Agent View reads the title from the `raw_summary` record in `conversation_summaries.db`, so a rename rewrites the two titles inside it along with the annotation and the `title` column. Everything else in the record is kept byte for byte, and a record `another` cannot parse is left alone.
 
 ## Crush
 

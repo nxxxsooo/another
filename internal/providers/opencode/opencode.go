@@ -24,6 +24,8 @@ const ProviderID = "opencode"
 type Provider struct {
 	dbPath  string
 	command string
+	// Elsewhere reports whether another OpenCode store holds a session.
+	Elsewhere func(context.Context, string) bool
 }
 
 func New() *Provider {
@@ -62,7 +64,7 @@ func (p *Provider) DefaultPaths() []provider.PathSpec {
 }
 
 func (p *Provider) openRO() (*sql.DB, error) {
-	return sql.Open("sqlite", p.dbPath+"?mode=ro&_pragma=busy_timeout(5000)")
+	return sql.Open("sqlite", util.SQLiteDSN(p.dbPath, "mode=ro&_pragma=busy_timeout(5000)"))
 }
 
 func (p *Provider) Discover(ctx context.Context, opts provider.DiscoverOpts) ([]model.Summary, error) {
@@ -504,7 +506,7 @@ func (p *Provider) RenameSession(ctx context.Context, ref provider.SessionRef, t
 	if title == "" {
 		return fmt.Errorf("opencode: title must not be empty")
 	}
-	db, err := sql.Open("sqlite", p.dbPath+"?_pragma=busy_timeout(5000)")
+	db, err := sql.Open("sqlite", util.SQLiteDSN(p.dbPath, "_pragma=busy_timeout(5000)"))
 	if err != nil {
 		return err
 	}
@@ -520,7 +522,7 @@ func (p *Provider) RenameSession(ctx context.Context, ref provider.SessionRef, t
 }
 
 func (p *Provider) ArchiveSession(ctx context.Context, ref provider.SessionRef, archived bool) error {
-	db, err := sql.Open("sqlite", p.dbPath+"?_pragma=busy_timeout(5000)")
+	db, err := sql.Open("sqlite", util.SQLiteDSN(p.dbPath, "_pragma=busy_timeout(5000)"))
 	if err != nil {
 		return err
 	}
@@ -540,6 +542,9 @@ func (p *Provider) ArchiveSession(ctx context.Context, ref provider.SessionRef, 
 }
 
 func (p *Provider) DeleteSession(ctx context.Context, ref provider.SessionRef) error {
+	if err := p.PreflightDelete(ctx, ref); err != nil {
+		return err
+	}
 	return p.deleteWithCLI(ctx, ref.ID)
 }
 
