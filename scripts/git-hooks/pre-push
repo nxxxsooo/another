@@ -1,0 +1,8 @@
+#!/bin/sh
+# Enabled by `make hooks`. Skips pushes that only delete refs.
+set -e
+zero=0000000000000000000000000000000000000000
+while read -r _ sha _ _; do
+	[ "$sha" = "$zero" ] || push=1
+done
+[ -z "$push" ] || make check

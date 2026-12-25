@@ -29,8 +29,10 @@ go vet ./...
 gofmt -l .                # must print nothing
 go test ./...
 go test -race ./...
-golangci-lint run ./...   # brew install golangci-lint
+make lint                 # golangci-lint at the version CI uses
 ```
+
+`make hooks` installs a pre-push hook that runs `make check`: lint, `go vet`, and `go vet` for Windows.
 
 For a change that touches provider adapters, also run them against your real local stores:
 
