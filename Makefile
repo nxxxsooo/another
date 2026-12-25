@@ -1,4 +1,4 @@
-.PHONY: build test lint install clean release
+.PHONY: build test lint check hooks install clean release
 
 BINARY := another
 # Everything this Makefile produces is a development build, so it installs
@@ -11,6 +11,11 @@ DEV_BINARY := $(BINARY)-dev
 # semver build metadata, and it keeps `--version` honest even at a tag.
 DESCRIBE := $(shell git describe --tags --always --dirty 2>/dev/null || echo unknown)
 VERSION ?= $(DESCRIBE)+dev
+# Keep both in step with .github/workflows/ci.yml. The linter cannot read export
+# data from a Go release newer than itself, so it runs under the Go version CI uses.
+GOLANGCI_VERSION := v2.13.2
+LINT_GO := go1.25.14
+GOLANGCI := bin/golangci-lint-$(GOLANGCI_VERSION)
 
 build:
 	go build -buildvcs=false -ldflags "-X github.com/nxxxsooo/another/internal/cli.version=$(VERSION)" -o bin/$(BINARY) ./cmd/another
@@ -35,8 +40,22 @@ install: build
 clean:
 	rm -rf bin/ dist/
 
-lint:
-	@which golangci-lint >/dev/null 2>&1 && golangci-lint run ./... || echo "golangci-lint not installed, skipping"
+lint: $(GOLANGCI)
+	GOTOOLCHAIN=$(LINT_GO) $(GOLANGCI) run ./...
+
+$(GOLANGCI):
+	GOBIN=$(CURDIR)/bin go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_VERSION)
+	@mv bin/golangci-lint $@
+
+# What the pre-push hook runs. The Windows vet catches code that does not
+# compile there; runtime differences still need the Windows CI job.
+check: lint
+	go vet ./...
+	GOOS=windows go vet ./...
+
+# Hooks are opt-in per clone.
+hooks:
+	git config core.hooksPath scripts/git-hooks
 
 release:
 	goreleaser release --clean
