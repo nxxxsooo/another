@@ -180,6 +180,7 @@ not load plugin GUIs.
   `Server.RequestAsync`, so nothing is installed there and the CLI index is not
   involved. The quote has the same bounds as `another context` (first 3 and last 6
   turns, 2,000 characters each) and says the local `another` cannot read more.
+  Its rows show the server's name in the accent colour in place of the provider.
   Message search and watching stay on the conversation's own server. The TUI is
   attached to a single server, so it has no such scope.
 - `/ref` needs a routed conversation. Desktop drafts expose no composer or

@@ -569,6 +569,7 @@ test("another connected server is a scope whose conversations are read through i
   const root = h.render()
   assert.equal(scopeOf(root).a.value, "server:http://nas")
   assert.deepEqual(rowTitles(root), ["First pass"], "child and archived conversations stay out")
+  assert.equal([...walk(rowsOf(root)[0].b)].find(n => n.t === "text")!.a, "NAS", "the row names its server")
   assert.equal([...walk(rowsOf(root)[0].b)].some(n => n.t === "iconButton" && n.a.icon === "outline-eye"), false, "watching stays on one server")
   assert.equal([...walk(root)].find(n => n.t === "button" && n.a.text === "Search messages")!.a.disabled, true)
   press(rowsOf(root)[0])

@@ -262,7 +262,7 @@ module.exports = plugin.defineWindow((ctx) => {
     const dir = lib.rowDirectory(s.project_path, st.directory, st.all || !!s.server)
     const cells = [
       ui.box(busy ? { w: 6, h: 6, radius: 3, fill: "accent", help: "Running" } : { w: 6, h: 6, radius: 3 }),
-      ui.text(lib.providerName(s.provider), { w: 68, color: "text-weak", truncate: true }),
+      ui.text(s.server ? serverName(s.server) : lib.providerName(s.provider), { w: 68, color: s.server ? "accent" : "text-weak", truncate: true }),
       ui.text(s.title || s.id, { grow: 1, shrink: true, color: "text-base", truncate: true }),
     ]
     if (dir) cells.push(ui.text(dir, { maxW: 320, color: "text-weak", truncate: true }))
