@@ -1,5 +1,7 @@
 # another — Project Instructions
 
+Before adding a feature or changing behavior, read `docs/product.md` § Positioning and § Product Principles. Before changing how the TUI, README, or artwork looks, read `docs/design.md` (Color Roles for the TUI; Identity, Motion, and GitHub Surface for public assets) and `docs/product.md` § Brand Commitments and § Accessibility & Inclusion.
+
 ## Development Test Contract
 
 - When Mingjian asks for “dev test” or “test first”, deliver the current changes through `adev` (`another-dev`), not only `./bin/another`. After the relevant automated checks pass, run `make install` to update the development installation.
