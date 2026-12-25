@@ -8,7 +8,7 @@ web
 
 ## Users
 
-Primary: developers who run two or more coding-agent CLIs on the same machine and the same projects — Pi, Codex, Claude Code, Cursor, OpenCode, CommandCode, CodeM, Hermes, Qwen Code, and Antigravity. They reach for `another` when they hit a rate limit, want a different model mid-task, or an agent is stuck and they do not want to lose the conversation. They also accumulate hundreds to thousands of past sessions across those tools with no single place to find, rename, or clean them up.
+Primary: developers who run two or more coding agents on the same machine and the same projects — any of the thirteen listed under Capabilities and Constraints. They reach for `another` when they hit a rate limit, want a different model mid-task, or an agent is stuck and they do not want to lose the conversation. They also accumulate hundreds to thousands of past sessions across those tools with no single place to find, rename, or clean them up.
 
 Secondary: the maintainer, who uses it daily. This is a real user, not a persona.
 
@@ -16,9 +16,9 @@ Stated in the maintainer's brief and not contradicted; no external user research
 
 ## Product Purpose
 
-`another` is a local, keyboard-driven session manager for coding agents. From one list it browses, searches, previews, resumes, renames, archives, and deletes real sessions across ten agent CLIs, and it can carry a session into a different agent by writing that agent's own native session format so the target's own resume command works.
+`another` is a local, keyboard-driven session manager for coding agents. From one list it browses, searches, previews, resumes, renames, archives, relocates, and deletes real sessions across thirteen coding agents, and it can carry a session into a different agent by writing that agent's own native session format so the target's own resume command works. An agent can also read a past session from any of them through an opt-in `@` mention.
 
-Success is two-fold: a developer who switches agents mid-task keeps the actual conversation rather than a summary, and a developer with sessions scattered across ten tools manages them from one place.
+Success is two-fold: a developer who switches agents mid-task keeps the actual conversation rather than a summary, and a developer with sessions scattered across thirteen tools manages them from one place.
 
 ## Positioning
 
@@ -30,27 +30,29 @@ A neighboring tool could copy the browser. It could not truthfully copy "the oth
 
 ## Operating Context
 
-- The product itself is a terminal UI: Go 1.25, Bubble Tea, Lip Gloss, Charmtone palette, run as `another` in a normal terminal.
-- `## Platform: web` refers to the public design surface, which is the GitHub repository page: README, badges, TUI preview, release assets, About panel, social preview. The application is terminal-native and is not a web app.
-- Install is `curl -fsSL .../install.sh | bash` or `go install github.com/nxxxsooo/another/cmd/another@latest`. Updates are manual; installed binaries do not self-update.
-- First run opens `another setup`, a multi-select of which agents `another` manages. It is re-runnable at any time.
-- Reads each agent's native local store. The private search index (SQLite + FTS5) lives at `~/.cache/another/index.db`; config at `~/.config/another/config.json` with `0700`/`0600` permissions.
-- No account, no network requirement, no telemetry.
+- The product itself is a terminal UI: Go 1.25, Bubble Tea, Lip Gloss, Charmtone palette, run as `another` in a normal terminal. The same binary carries a CLI (`list`, `search`, `show`, `context`, `migrate`, `relocate`, `rename`, `export`, `import`) and an MCP server (`another mcp`) that agents launch for `@` mentions.
+- `## Platform: web` refers to the public design surface: the GitHub repository page (README, badges, TUI preview, release assets, About panel, social preview) and the landing page at `https://mjshao.fun/another`. The application is terminal-native and is not a web app.
+- Install is Homebrew (`brew install nxxxsooo/tap/another`) or the install script on macOS and Linux, a PowerShell install script on Windows, or `go install github.com/nxxxsooo/another/cmd/another@latest`. `another update` picks Homebrew, the install script, or source-update instructions from where the running binary lives; installed binaries do not follow the repository on their own.
+- First run opens `another setup`, which picks the interface language and which agents `another` manages. Nothing is preselected from detected binaries. It is re-runnable at any time.
+- Most providers read the agent's native local store; opt-in Doubao reads its cloud service through a signed-in macOS desktop client or the Doubao CLI. The private search index (SQLite + FTS5) is `index.db` under `~/.cache/another/` (`%LOCALAPPDATA%\another` on Windows); config is `~/.config/another/config.json`. The configuration directory is mode `0700`; configuration and index files are `0600`.
+- No account and no telemetry. The core needs no network; the exceptions are opt-in: Doubao, AI title suggestions (they run through an agent CLI the user already authenticated, and `another` stores no API keys of its own), and `another update`.
 
 ## Capabilities and Constraints
 
-- Ten providers: `pi`, `codex`, `claude-code`, `cursor`, `opencode`, `commandcode`, `codem`, `hermes`, `qwen`, `agy`. OpenCode is one composite provider: V2 is the write target, while V1 history and early isolated V2 stores remain readable and dispatch native actions through their own contracts. The former `opencode2` ID is a compatibility alias.
-- Actions: browse, search (FTS5 over titles and normalized message text), preview, native resume, cross-agent migrate, rename, archive and unarchive, delete, JSON export and import.
-- The TUI opens scoped to the current Git project, combining its main worktree and all registered linked worktrees; `f` switches visibly between that project and all projects. Non-Git directories use an exact current-directory scope.
+- Thirteen providers: `pi`, `codex`, `claude-code`, `cursor`, `opencode`, `commandcode`, `codem`, `hermes`, `qwen`, `agy`, `crush`, `omp`, `doubao`. Six are continuously tested and enter every release regression pass: Pi, OpenCode, Claude Code, Codex, Antigravity, and Qwen Code. Crush, OMP, and CodeM are offered in setup and covered by automated tests. Doubao is opt-in and cloud-backed. Cursor, CommandCode, and Hermes keep their adapters for existing configurations, but setup no longer offers them. OpenCode is one composite provider: V2 is the write target, while V1 history and early isolated V2 stores remain readable and dispatch native actions through their own contracts. The former `opencode2` ID is a compatibility alias.
+- Actions: browse, search (FTS5 over titles and normalized message text), preview, native resume, cross-agent migrate, rename (typed, from an AI title suggestion the person accepts, or kept current by an opt-in automatic title policy that never touches a title set by hand), archive and unarchive, relocate, delete, JSON export and import, Markdown export, and a bounded Markdown excerpt for an agent to read (`another context`). Archive, delete, relocate, and retitle also act on a marked set.
+- Relocation moves or forks a session into another project directory through the agent's own operation — currently OpenCode V2 and Pi — and is read back before it is reported. It is not a migration and keeps the content intact.
+- `@` mentions are opt-in per agent. Claude Code and Qwen Code list the project's recent sessions in their `@` picker, and OpenCode V2 reaches them through an `another` skill; each reads a bounded excerpt through `another mcp`.
+- The TUI opens scoped to where it is: a Git repository reads as its main worktree plus all registered linked worktrees, and a plain directory as itself and everything under it. `f` switches visibly between that scope and all projects; `g` groups the list by date or by worktree.
 - Capability is per provider and deliberately unequal. Unsupported actions are reported, never simulated.
 - Migration carries real user and assistant text. It does not compress into a summary; reasoning and tool noise are dropped.
 - A migration never mutates the source session.
-- Delete shows provider, title, directory, and full session ID, and defaults to cancel. Sessions identifiable as running are blocked from rename, archive, and delete.
+- Delete shows provider, title, directory, and full session ID, and defaults to cancel. Sessions identifiable as running are blocked from rename, archive, relocate, and delete.
 - Delete is undoable only where the provider owns the session's bytes and the same session comes back — currently Claude Code and Pi, whose session is a single file. The offer lives in memory for the life of the list; there is no trash directory. A server-owned delete such as OpenCode V2's has no undo, because recreating the conversation through the API is a new session, and the confirmation says which of the two the person is about to do.
 - Disabling a provider in setup prunes it from the index and registry but never deletes native sessions.
 - Archived sessions are excluded from the default list. There is no archive-browsing view yet — a deliberate omission so roughly ten thousand archived Codex rollouts do not flood the list.
 - The TUI renders in English or Chinese. The preference lives in `ui.language` (`auto`, `en`, `zh`); `auto` resolves the terminal locale and falls back to English. It is deliberately separate from the title language, whose `auto` follows the session's own content. The CLI's help, flags, and errors stay English.
-- macOS and Linux. Go 1.25+ to build from source.
+- macOS, Linux, and Windows, each on amd64 and arm64. Go 1.25+ to build from source.
 
 ## Brand Commitments
 
@@ -69,13 +71,14 @@ A neighboring tool could copy the browser. It could not truthfully copy "the oth
 
 ## Evidence on Hand
 
-- Public repository `github.com/nxxxsooo/another`, MIT, default branch `main`. Release `v0.2.0` published with darwin and linux, amd64 and arm64 tarballs plus `checksums.txt`.
-- `docs/assets/tui-preview.svg` — deterministic, de-identified TUI preview generated by the tracked `scripts/render-readme-assets.py`. Currently the README hero. Its session titles and paths are synthetic by design.
+- Public repository `github.com/nxxxsooo/another`, MIT, default branch `main`. As of 2026-12-25 the latest release is `v0.40.0`: darwin and linux tarballs and windows zips, each for amd64 and arm64, plus `checksums.txt`. The Homebrew cask is in `nxxxsooo/homebrew-tap`.
+- CI (`.github/workflows/ci.yml`) runs the test suite with the race detector on `ubuntu-latest` and `windows-latest`.
+- `docs/assets/tui-preview.svg` and `docs/assets/tui-batch.svg` — deterministic, de-identified TUI previews generated by the tracked `scripts/render-readme-assets.py`. The README shows the preview under the identity banner. Their session titles and paths are synthetic by design.
 - `docs/assets/another-mark-master.png` — approved purple-and-green static mark, preserved at its native `1254×1254` resolution.
 - `docs/assets/another-mark-transparent.png` — the same mark cut off its plate, `1254×1254` RGBA, for surfaces that cannot use a plated square. Reproducible with `scripts/render-mark-transparent.py` from the master. Derived, not a second master: removing the plate dims the phosphor bloom that the plate carries, so the master remains the reference for the bloom.
 - `docs/assets/another-motion-static.jpg` — approved `1200×360` static README composition.
 - `docs/assets/another-motion.gif` — `1200×360`, 2.4-second looping README identity banner. Reproducible with `scripts/render-motion-banner.py` from the two checked-in masters.
-- `/tmp/another-logo.png` (900×190) — an earlier code-drawn wordmark/banner kept only as exploration; not a shipping asset.
+- `docs/assets/tui-goodbye.gif` and `docs/assets/tui-goodbye-static.png` — `732×180` TUI goodbye animation and its settled frame for reduced motion. Reproducible with `scripts/render-goodbye-gif.py`.
 - `docs/assets/banner.svg` and `banner.png` exist only in git history at `5b2b268`. They carry the retired `agenthop` brand and are not current assets.
 - Iterlay board `another — icon & launch` (`cb3b646d-4b9a-4c22-bda6-be51bae4717c`) holds the approved master, campaign extensions, and rejected candidates.
 - No testimonials, user counts, benchmarks, press coverage, adoption metrics, or third-party endorsements exist. Future work must not fabricate any.
