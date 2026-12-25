@@ -183,6 +183,9 @@ not load plugin GUIs.
   Its rows show the server's name in the accent colour in place of the provider.
   Message search and watching stay on the conversation's own server. The TUI is
   attached to a single server, so it has no such scope.
+- A running Desktop did not pick up reinstalled plugin files on 2.6.7: quit and
+  reopen it, then enable the plugin again. The new approval is the `another-sessions`
+  row of `plugin_trust` in the app's `opencode.sqlite`.
 - `/ref` needs a routed conversation. Desktop drafts expose no composer or
   location to plugins, so a draft shows a notice instead of creating a session.
 - `gui/lib.js` holds the pure helpers (labels, session filtering, ages, the quote
