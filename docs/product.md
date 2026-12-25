@@ -8,7 +8,7 @@ web
 
 ## Users
 
-Primary: developers who run two or more coding agents on the same machine and the same projects — any of the thirteen listed under Capabilities and Constraints. They reach for `another` when they hit a rate limit, want a different model mid-task, or an agent is stuck and they do not want to lose the conversation. They also accumulate hundreds to thousands of past sessions across those tools with no single place to find, rename, or clean them up.
+Primary: developers who run two or more coding agents on the same machine and the same projects — any of the fourteen listed under Capabilities and Constraints. They reach for `another` when they hit a rate limit, want a different model mid-task, or an agent is stuck and they do not want to lose the conversation. They also accumulate hundreds to thousands of past sessions across those tools with no single place to find, rename, or clean them up.
 
 Secondary: the maintainer, who uses it daily. This is a real user, not a persona.
 
@@ -16,9 +16,9 @@ Stated in the maintainer's brief and not contradicted; no external user research
 
 ## Product Purpose
 
-`another` is a local, keyboard-driven session manager for coding agents. From one list it browses, searches, previews, resumes, renames, archives, relocates, and deletes real sessions across thirteen coding agents, and it can carry a session into a different agent by writing that agent's own native session format so the target's own resume command works. An agent can also read a past session from any of them through an opt-in `@` mention.
+`another` is a local, keyboard-driven session manager for coding agents. From one list it browses, searches, previews, resumes, renames, archives, relocates, and deletes real sessions across fourteen coding agents, and it can carry a session into a different agent by writing that agent's own native session format so the target's own resume command works. An agent can also read a past session from any of them through an opt-in `@` mention.
 
-Success is two-fold: a developer who switches agents mid-task keeps the actual conversation rather than a summary, and a developer with sessions scattered across thirteen tools manages them from one place.
+Success is two-fold: a developer who switches agents mid-task keeps the actual conversation rather than a summary, and a developer with sessions scattered across fourteen tools manages them from one place.
 
 ## Positioning
 
@@ -30,7 +30,7 @@ A neighboring tool could copy the browser. It could not truthfully copy "the oth
 
 ## Operating Context
 
-- The product itself is a terminal UI: Go 1.25, Bubble Tea, Lip Gloss, Charmtone palette, run as `another` in a normal terminal. The same binary carries a CLI (`list`, `search`, `show`, `context`, `migrate`, `relocate`, `rename`, `export`, `import`) and an MCP server (`another mcp`) that agents launch for `@` mentions.
+- The product itself is a terminal UI: Go 1.25, Bubble Tea, Lip Gloss, Charmtone palette, run as `another` in a normal terminal. The same binary carries a CLI (`list`, `search`, `show`, `context`, `migrate`, `relocate`, `rename`, `delete`, `export`, `import`) and an MCP server (`another mcp`) that agents launch for `@` mentions.
 - `## Platform: web` refers to the public design surface: the GitHub repository page (README, badges, TUI preview, release assets, About panel, social preview) and the landing page at `https://mjshao.fun/another`. The application is terminal-native and is not a web app.
 - Install is Homebrew (`brew install nxxxsooo/tap/another`) or the install script on macOS and Linux, a PowerShell install script on Windows, or `go install github.com/nxxxsooo/another/cmd/another@latest`. `another update` picks Homebrew, the install script, or source-update instructions from where the running binary lives; installed binaries do not follow the repository on their own.
 - First run opens `another setup`, which picks the interface language and which agents `another` manages. Nothing is preselected from detected binaries. It is re-runnable at any time.
@@ -39,10 +39,10 @@ A neighboring tool could copy the browser. It could not truthfully copy "the oth
 
 ## Capabilities and Constraints
 
-- Thirteen providers: `pi`, `codex`, `claude-code`, `cursor`, `opencode`, `commandcode`, `codem`, `hermes`, `qwen`, `agy`, `crush`, `omp`, `doubao`. Six are continuously tested and enter every release regression pass: Pi, OpenCode, Claude Code, Codex, Antigravity, and Qwen Code. Crush, OMP, and CodeM are offered in setup and covered by automated tests. Doubao is opt-in and cloud-backed. Cursor, CommandCode, and Hermes keep their adapters for existing configurations, but setup no longer offers them. OpenCode is one composite provider: V2 is the write target, while V1 history and early isolated V2 stores remain readable and dispatch native actions through their own contracts. The former `opencode2` ID is a compatibility alias.
+- Fourteen providers: `pi`, `codex`, `claude-code`, `cursor`, `opencode`, `commandcode`, `codem`, `hermes`, `qwen`, `agy`, `crush`, `omp`, `doubao`, `grok`. Six are continuously tested and enter every release regression pass: Pi, OpenCode, Claude Code, Codex, Antigravity, and Qwen Code. Crush, OMP, and CodeM are offered in setup and covered by automated tests. Grok Build is a compatibility adapter. Doubao is opt-in and cloud-backed. Cursor, CommandCode, and Hermes keep their adapters for existing configurations, but setup no longer offers them. OpenCode is one composite provider: V2 is the write target, while V1 history and early isolated V2 stores remain readable and dispatch native actions through their own contracts. The former `opencode2` ID is a compatibility alias.
 - Actions: browse, search (FTS5 over titles and normalized message text), preview, native resume, cross-agent migrate, rename (typed, from an AI title suggestion the person accepts, or kept current by an opt-in automatic title policy that never touches a title set by hand), archive and unarchive, relocate, delete, JSON export and import, Markdown export, and a bounded Markdown excerpt for an agent to read (`another context`). Archive, delete, relocate, and retitle also act on a marked set.
 - Relocation moves or forks a session into another project directory through the agent's own operation — currently OpenCode V2 and Pi — and is read back before it is reported. It is not a migration and keeps the content intact.
-- `@` mentions are opt-in per agent. Claude Code and Qwen Code list the project's recent sessions in their `@` picker, and OpenCode V2 reaches them through an `another` skill; each reads a bounded excerpt through `another mcp`.
+- `@` mentions are opt-in per agent. Claude Code and Qwen Code list the project's recent sessions in their `@` picker, and OpenCode V2 reaches them through an `another` skill and a `/ref` menu; each reads a bounded excerpt through `another mcp`.
 - The TUI opens scoped to where it is: a Git repository reads as its main worktree plus all registered linked worktrees, and a plain directory as itself and everything under it. `f` switches visibly between that scope and all projects; `g` groups the list by date or by worktree.
 - Capability is per provider and deliberately unequal. Unsupported actions are reported, never simulated.
 - Migration carries real user and assistant text. It does not compress into a summary; reasoning and tool noise are dropped.
