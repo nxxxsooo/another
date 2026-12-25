@@ -104,8 +104,13 @@ function ago(updatedAt, now) {
 
 // The model reads "The user quoted the following from <source>:" before the
 // quoted lines, so the source names the conversation and how to reread it.
-function referenceQuote(session, text) {
+function referenceQuote(session, text, serverName) {
   const title = session.title || session.id
+  if (session.server) return {
+    text: text.trimEnd(),
+    label: truncate(`${serverName} · ${title}`, 60),
+    source: `the OpenCode conversation "${title}" on another server, "${serverName}" (session ${session.id}; the another command here cannot read it)`,
+  }
   return {
     text: text.trimEnd(),
     label: truncate(`${providerName(session.provider)} · ${title}`, 60),
@@ -113,7 +118,51 @@ function referenceQuote(session, text) {
   }
 }
 
-const sessionKey = (session) => `${session.provider}:${session.id}`
+const sessionKey = (session) => `${session.server ? `${session.server}/` : ""}${session.provider}:${session.id}`
+
+// Conversations of another connected OpenCode server, read through its own API
+// because the another CLI only knows the machine it runs on.
+function serverSessions(entries, server) {
+  if (!Array.isArray(entries) || entries.some(s => !s || typeof s.id !== "string")) throw new Error("Invalid server session list")
+  return checkSessions(entries.filter(s => !s.parentID && !s.time?.archived).map(s => ({
+    id: s.id, provider: "opencode", title: s.title ?? "", project_path: s.location?.directory ?? "",
+    updated_at: new Date(s.time?.updated ?? 0).toISOString(), server,
+  })))
+}
+
+// The bounds and layout of internal/recall's Mention view.
+const HEAD = 3, TAIL = 6, PER_TURN = 2000
+const stamp = (ms) => `${new Date(ms).toISOString().slice(0, 16).replace("T", " ")} UTC`
+
+function dialogue(messages) {
+  return messages.flatMap(m => {
+    const text = m.type === "user" ? m.text : m.type === "assistant" ? (m.content ?? []).filter(p => p.type === "text").map(p => p.text).join("\n") : ""
+    return text?.trim() ? [{ id: m.id, role: m.type === "user" ? "User" : "Assistant", at: m.time?.created, text: text.trim() }] : []
+  })
+}
+
+// `last` is the closing page of messages in time order; `first` is the opening
+// page when the conversation does not fit in one, so what lies between is unknown.
+function serverContext(session, serverName, first, last) {
+  const closing = dialogue(last)
+  const head = (first ? dialogue(first) : closing).slice(0, HEAD)
+  const tail = closing.filter(t => !head.some(h => h.id === t.id)).slice(-TAIL)
+  const skipped = closing.length - head.length - tail.length
+  const render = (turn) => {
+    const chars = Array.from(turn.text)
+    const text = chars.length > PER_TURN ? `${chars.slice(0, PER_TURN).join("")}\n\n*… ${chars.length - PER_TURN} more characters …*` : turn.text
+    return `\n## ${turn.role}${turn.at ? ` · ${stamp(turn.at)}` : ""}\n\n${text}\n`
+  }
+  return [
+    `# ${session.title || "Untitled session"}\n\n`,
+    `- Agent: OpenCode on ${serverName}\n`,
+    session.project_path ? `- Project on that server: \`${session.project_path}\`\n` : "",
+    `- Session: \`${session.id}\`\n- Updated: ${stamp(Date.parse(session.updated_at))}\n`,
+    ...head.map(render),
+    first ? "\n*… turns omitted …*\n" : skipped > 0 ? `\n*… ${skipped} turns omitted …*\n` : "",
+    ...tail.map(render),
+  ].join("")
+}
 
 // The first few non-empty lines of a conversation context, each cut short, for a preview.
 function previewLines(text, count = 6, width = 160) {
@@ -126,4 +175,4 @@ function previewLines(text, count = 6, width = 160) {
   return lines
 }
 
-module.exports = { previewLines, providerName, truncate, directoryTail, parseReferenceInput, checkSessions, parseStatus, rowDirectory, visibleSessions, providersOf, ago, referenceQuote, sessionKey }
+module.exports = { previewLines, providerName, truncate, directoryTail, parseReferenceInput, checkSessions, parseStatus, rowDirectory, visibleSessions, providersOf, ago, referenceQuote, sessionKey, serverSessions, serverContext }

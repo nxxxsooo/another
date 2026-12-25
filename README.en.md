@@ -285,7 +285,10 @@ watches or unwatches an OpenCode session. Enter in the filter quotes the
 highlighted session; ⌘Enter or **Search messages** runs a full-text search. The
 pick opens a comment step with a short preview (⌘Enter attaches, Esc goes back); Shift+Enter, or a row's quote button, quotes without a comment; the quote lands
 above the composer, your comment is inserted into it and the composer takes focus;
-nothing is sent until you send your own message. In Desktop, `/ref` needs an
+nothing is sent until you send your own message. When Desktop is connected to other
+OpenCode servers, the scope select lists them too: choose one to quote its
+conversations, with nothing to install there. Full-text search and watching stay
+on the conversation's own server. In Desktop, `/ref` needs an
 existing conversation, and Desktop asks you to enable the another sessions plugin
 the first time it loads.
 

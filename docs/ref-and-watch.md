@@ -174,6 +174,15 @@ not load plugin GUIs.
   `AttachQuote` returns no handle for the card's own comment editor, which is why
   the comment is typed in the dialog. A failed attach toasts and stays on the
   comment step with the typed text (or on the list, for a direct attach).
+- The scope select also lists every other server the app is connected to. Choosing
+  one reads that server's root conversations (newest 1,000, archived ones left out)
+  and the picked one's messages through its own HTTP API with
+  `Server.RequestAsync`, so nothing is installed there and the CLI index is not
+  involved. The quote has the same bounds as `another context` (first 3 and last 6
+  turns, 2,000 characters each) and says the local `another` cannot read more.
+  Its rows show the server's name in the accent colour in place of the provider.
+  Message search and watching stay on the conversation's own server. The TUI is
+  attached to a single server, so it has no such scope.
 - `/ref` needs a routed conversation. Desktop drafts expose no composer or
   location to plugins, so a draft shows a notice instead of creating a session.
 - `gui/lib.js` holds the pure helpers (labels, session filtering, ages, the quote

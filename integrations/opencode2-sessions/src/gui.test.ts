@@ -109,7 +109,7 @@ function signal() {
 }
 
 type RpcCall = { rpc: string; method: string; input: any; options: any }
-function host(options: { routed?: object | null; active?: boolean; quotable?: boolean; handlers: Record<string, (input: any) => any> }) {
+function host(options: { routed?: object | null; active?: boolean; quotable?: boolean; handlers: Record<string, (input: any) => any>; servers?: object[]; request?: (path: string, server: string) => any }) {
   const calls: RpcCall[] = []
   const toasts: any[] = []
   const quotes: any[] = []
@@ -134,7 +134,10 @@ function host(options: { routed?: object | null; active?: boolean; quotable?: bo
         calls.push({ rpc, method, input, options: opts })
         return options.handlers[`${rpc}/${method}`](input)
       },
+      RequestAsync: async (_method: string, path: string, _body: any, opts: any) => options.request!(path, opts.server),
+      EncodeUri: encodeURIComponent,
     },
+    Servers: { List: () => options.servers ?? [{ key: "local", name: "This Mac" }] },
     Sessions: { Routed: () => state.routed, Get: (id: string) => ({ id, busy: state.busy.has(id) }), Changed: sessionsChanged },
     Composer: {
       Active: () => options.active ?? true, Quotable: () => options.quotable ?? true,
@@ -538,4 +541,69 @@ test("a quote is refused when the conversation changed while the context loaded"
   await settle()
   assert.equal(h.quotes.length, 0)
   assert.equal(h.toasts.at(-1).title, "Reference failed")
+})
+
+const at = (minute: number) => Date.UTC(2026, 11, 24, 10, minute)
+const remote = [
+  { id: "ses_nas", title: "First pass", location: { directory: "/work/first-pass" }, time: { created: at(0), updated: at(5) } },
+  { id: "ses_child", parentID: "ses_nas", title: "Child", time: { updated: at(6) } },
+  { id: "ses_old", title: "Archived", time: { updated: at(1), archived: at(2) } },
+]
+const said = (n: number, type = "user") => type === "user"
+  ? { id: `m${n}`, type, text: `turn ${n}`, time: { created: at(n) } }
+  : { id: `m${n}`, type, content: [{ type: "reasoning", text: "hidden" }, { type: "text", text: `turn ${n}` }], time: { created: at(n) } }
+const servers = [{ key: "local", name: "This Mac" }, { key: "http://nas", name: "NAS" }]
+const scopeOf = (root: Node) => [...walk(root)].find(n => n.t === "select" && n.a.label === "Scope")!
+
+test("another connected server is a scope whose conversations are read through its own API", async () => {
+  const paths: string[] = []
+  const h = host({ handlers: handlers(), servers, request: (path, server) => {
+    paths.push(`${server} ${path}`)
+    return { ok: true, status: 200, json: { data: path.includes("/message") ? [said(2, "assistant"), { id: "s", type: "synthetic", text: "injected" }, said(1)] : remote, cursor: {} } }
+  } })
+  h.command.run("")
+  await settle()
+  assert.deepEqual(scopeOf(h.render()).a.options.map((o: any) => o.label), ["This project", "All projects", "NAS"])
+  scopeOf(h.render()).a.onChange({ value: "server:http://nas" })
+  await settle()
+  const root = h.render()
+  assert.equal(scopeOf(root).a.value, "server:http://nas")
+  assert.deepEqual(rowTitles(root), ["First pass"], "child and archived conversations stay out")
+  assert.equal([...walk(rowsOf(root)[0].b)].find(n => n.t === "text")!.a, "NAS", "the row names its server")
+  assert.equal([...walk(rowsOf(root)[0].b)].some(n => n.t === "iconButton" && n.a.icon === "outline-eye"), false, "watching stays on one server")
+  assert.equal([...walk(root)].find(n => n.t === "button" && n.a.text === "Search messages")!.a.disabled, true)
+  press(rowsOf(root)[0])
+  press(attachButton(h.render()))
+  await settle()
+  assert.deepEqual(paths, ["http://nas /api/session?limit=200", "http://nas /api/session/ses_nas/message?limit=200&order=desc"])
+  assert.equal(h.calls.some(c => c.method === "context"), false)
+  assert.equal(h.quotes[0].label, "NAS · First pass")
+  assert.match(h.quotes[0].source, /on another server, "NAS" \(session ses_nas/)
+  assert.match(h.quotes[0].text, /## User · 2026-12-24 10:01 UTC\n\nturn 1\n\n## Assistant · 2026-12-24 10:02 UTC\n\nturn 2$/)
+  assert.doesNotMatch(h.quotes[0].text, /hidden|injected|omitted/)
+})
+
+test("an unreachable server is named and the scope can be changed back", async () => {
+  const h = host({ handlers: handlers(), servers, request: () => ({ ok: false, status: 0, text: "", error: "not connected" }) })
+  h.command.run("")
+  await settle()
+  scopeOf(h.render()).a.onChange({ value: "server:http://nas" })
+  await settle()
+  assert.ok(texts(h.render()).includes("NAS: not connected"))
+  scopeOf(h.render()).a.onChange({ value: "project" })
+  await settle()
+  assert.equal(rowsOf(h.render()).length, 2)
+})
+
+test("a server conversation keeps its opening and closing turns", () => {
+  const nas = { ...session("ses_nas", "opencode", "Long"), server: "http://nas" }
+  const turns = (text: string) => [...text.matchAll(/^turn (\d+)$/gm)].map(m => Number(m[1]))
+  const all = Array.from({ length: 12 }, (_, i) => said(i + 1))
+  const whole = lib.serverContext(nas, "NAS", undefined, all)
+  assert.deepEqual(turns(whole), [1, 2, 3, 7, 8, 9, 10, 11, 12])
+  assert.match(whole, /3 turns omitted/)
+  const paged = lib.serverContext(nas, "NAS", all.slice(0, 4), all.slice(8))
+  assert.deepEqual(turns(paged), [1, 2, 3, 9, 10, 11, 12])
+  assert.match(paged, /… turns omitted/)
+  assert.match(lib.serverContext(nas, "NAS", undefined, [{ ...said(1), text: "x".repeat(2010) }]), /10 more characters/)
 })

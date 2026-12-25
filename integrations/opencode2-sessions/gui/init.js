@@ -12,9 +12,11 @@ const ROW = 34
 const LIMIT = 200
 const FRESH = 30_000
 const COLUMN = 600
+const PAGE = 200
+const PAGES = 5
 
 module.exports = plugin.defineWindow((ctx) => {
-  const { Server, Sessions, Composer, Dialog, Toast, App } = ctx.services
+  const { Server, Servers, Sessions, Composer, Dialog, Toast, App } = ctx.services
   const changed = ctx.CreateSignal()
   const filter = ctx.CreateEditor()
   const note = ctx.CreateEditor()
@@ -28,7 +30,7 @@ module.exports = plugin.defineWindow((ctx) => {
   function fresh(session, initial) {
     return {
       open: false, session, directory: session?.directory ?? "", serverId: session?.serverId,
-      all: initial?.all ?? false, query: initial?.query ?? "", provider: "all",
+      all: initial?.all ?? false, server: "", query: initial?.query ?? "", provider: "all",
       sessions: [], loading: true, failure: undefined, listRev: 0,
       highlight: 0, scrollTo: 0, live: undefined, working: undefined, confirm: undefined, picked: undefined, preview: undefined, generation: 0,
     }
@@ -53,12 +55,41 @@ module.exports = plugin.defineWindow((ctx) => {
     return output
   }
 
-  function load(all, query) {
-    const key = JSON.stringify([st.serverId, st.directory, all, query])
+  async function read(server, path) {
+    const res = await Server.RequestAsync("GET", path, undefined, { server })
+    if (!res.ok) throw new Error(`${serverName(server)}: ${res.json?.message || res.error || `HTTP ${res.status}`}`)
+    if (!Array.isArray(res.json?.data)) throw new Error(`${serverName(server)} returned no list`)
+    return res.json
+  }
+
+  const serverName = (key) => Servers.List().find((s) => s.key === key)?.name || key
+  const otherServers = () => Servers.List().filter((s) => s.key !== st.serverId)
+
+  async function listServer(server) {
+    const found = []
+    let cursor
+    for (let page = 0; page < PAGES; page++) {
+      const body = await read(server, `/api/session?limit=${PAGE}${cursor ? `&cursor=${Server.EncodeUri(cursor)}` : ""}`)
+      found.push(...body.data)
+      cursor = body.cursor?.next
+      if (!cursor || body.data.length < PAGE) break
+    }
+    return lib.serverSessions(found, server)
+  }
+
+  async function serverContext(s) {
+    const path = `/api/session/${Server.EncodeUri(s.id)}/message?limit=${PAGE}`
+    const last = (await read(s.server, `${path}&order=desc`)).data
+    const first = last.length < PAGE ? undefined : (await read(s.server, `${path}&order=asc`)).data
+    return { text: lib.serverContext(s, serverName(s.server), first, last.reverse()) }
+  }
+
+  function load(all, query, server = "") {
+    const key = JSON.stringify([st.serverId, st.directory, all, query, server])
     const cached = cache.get(key)
     if (cached && Date.now() - cached.at < FRESH) return cached.value
     if (cache.size >= 32) cache.delete(cache.keys().next().value)
-    const value = call(REF, "list", { directory: st.directory, all, query }).then((result) => lib.checkSessions(result.sessions))
+    const value = server ? listServer(server) : call(REF, "list", { directory: st.directory, all, query }).then((result) => lib.checkSessions(result.sessions))
     cache.set(key, { at: Date.now(), value })
     value.catch(() => { if (cache.get(key)?.value === value) cache.delete(key) })
     return value
@@ -67,7 +98,7 @@ module.exports = plugin.defineWindow((ctx) => {
   function refresh() {
     const mine = ++st.generation
     st.loading = true; st.failure = undefined; touch()
-    load(st.all, st.query).then((list) => {
+    load(st.all, st.query, st.server).then((list) => {
       if (mine !== st.generation) return
       st.sessions = list; st.listRev++; st.highlight = 0; st.scrollTo = 0; st.loading = false
       if (st.provider !== "all" && !lib.providersOf(list, st.session.id).includes(st.provider)) st.provider = "all"
@@ -92,8 +123,8 @@ module.exports = plugin.defineWindow((ctx) => {
     return listed
   }
 
-  const isWatched = (s) => s.provider === "opencode" && !!st.live?.groups[st.session.id]?.includes(s.id)
-  const isBusy = (s) => s.provider === "opencode" && !!Sessions.Get(s.id, st.serverId)?.busy
+  const isWatched = (s) => s.provider === "opencode" && !s.server && !!st.live?.groups[st.session.id]?.includes(s.id)
+  const isBusy = (s) => s.provider === "opencode" && !!Sessions.Get(s.id, s.server || st.serverId)?.busy
 
   async function setWatch(s, removing) {
     st.working = `watch:${lib.sessionKey(s)}`; touch()
@@ -122,11 +153,12 @@ module.exports = plugin.defineWindow((ctx) => {
   // The conversation's context is fetched once per pick: it feeds the preview
   // and, when attached, the quote. A failed fetch is retried by the next attach.
   function contextOf(s) {
-    const key = JSON.stringify([st.serverId, st.directory, st.all, s.provider, s.id])
+    const key = JSON.stringify([st.serverId, st.directory, st.all, lib.sessionKey(s)])
     if (st.preview?.key === key && st.preview.status !== "error") return st.preview
     const entry = { key, status: "loading", text: "", lines: [], error: "" }
     const live = () => st.open && st.preview === entry
-    entry.promise = call(REF, "context", { directory: st.directory, all: st.all, id: s.id, provider: s.provider }).then(({ text }) => {
+    const fetched = s.server ? serverContext(s) : call(REF, "context", { directory: st.directory, all: st.all, id: s.id, provider: s.provider })
+    entry.promise = fetched.then(({ text }) => {
       entry.text = text; entry.lines = lib.previewLines(text); entry.status = "ready"
       if (live()) touch()
       return text
@@ -166,7 +198,7 @@ module.exports = plugin.defineWindow((ctx) => {
       if (Sessions.Routed()?.id !== st.session.id) throw new Error("The conversation changed; open /ref again.")
       const comment = withComment ? note.Text().trimEnd() : ""
       close()
-      Composer.AttachQuote({ ...lib.referenceQuote(s, text), focus: true })
+      Composer.AttachQuote({ ...lib.referenceQuote(s, text, s.server && serverName(s.server)), focus: true })
       if (comment.trim()) Composer.InsertText(comment)
       Composer.Focus()
     } catch (error) {
@@ -180,7 +212,7 @@ module.exports = plugin.defineWindow((ctx) => {
 
   function searchMessages() {
     const text = filter.Text().trim()
-    if (!text) return
+    if (!text || st.server) return
     filter.SetText("")
     st.query = text; refresh()
   }
@@ -227,10 +259,10 @@ module.exports = plugin.defineWindow((ctx) => {
   function listRow(s, index) {
     const key = lib.sessionKey(s)
     const busy = isBusy(s), watched = isWatched(s)
-    const dir = lib.rowDirectory(s.project_path, st.directory, st.all)
+    const dir = lib.rowDirectory(s.project_path, st.directory, st.all || !!s.server)
     const cells = [
       ui.box(busy ? { w: 6, h: 6, radius: 3, fill: "accent", help: "Running" } : { w: 6, h: 6, radius: 3 }),
-      ui.text(lib.providerName(s.provider), { w: 68, color: "text-weak", truncate: true }),
+      ui.text(s.server ? serverName(s.server) : lib.providerName(s.provider), { w: 68, color: s.server ? "accent" : "text-weak", truncate: true }),
       ui.text(s.title || s.id, { grow: 1, shrink: true, color: "text-base", truncate: true }),
     ]
     if (dir) cells.push(ui.text(dir, { maxW: 320, color: "text-weak", truncate: true }))
@@ -242,7 +274,7 @@ module.exports = plugin.defineWindow((ctx) => {
       help: `Quote now, skipping the comment (Shift+Enter)`, disabled: !!st.working,
       onPress: () => { void attachNow(s) },
     })]))
-    cells.push(ui.row({ w: 28, justify: "center" }, s.provider === "opencode" && st.live ? [ui.iconButton({
+    cells.push(ui.row({ w: 28, justify: "center" }, s.provider === "opencode" && !s.server && st.live ? [ui.iconButton({
       icon: "outline-eye", size: "small", pressed: watched, label: watched ? "Stop watching" : "Watch",
       help: watched ? "Stop watching" : "Watch: report its turn ends here", disabled: !!st.working,
       onPress: () => { void toggleWatch(s) },
@@ -303,7 +335,7 @@ module.exports = plugin.defineWindow((ctx) => {
       ui.col({ w: "full", maxW: COLUMN, gap: 12 }, [
         ui.col({ gap: 2 }, [
           ui.text(`Reference into ${st.session.title || "this conversation"}`, { size: 15, color: "text-strong", truncate: true }),
-          ui.text(`From ${s.title || s.id} · ${lib.providerName(s.provider)}${tail ? ` · ${tail}` : ""}`, { color: "text-weak", truncate: true }),
+          ui.text(`From ${s.title || s.id} · ${s.server ? serverName(s.server) : lib.providerName(s.provider)}${tail ? ` · ${tail}` : ""}`, { color: "text-weak", truncate: true }),
         ]),
         previewBox(),
         ui.field({
@@ -331,11 +363,19 @@ module.exports = plugin.defineWindow((ctx) => {
         clearable: text.length > 0, grow: 1, keys: ["ArrowUp", "ArrowDown"], label: "Filter conversations",
         onSubmit: (event) => { if (event.mod) searchMessages(); else if (event.shift) void attachNow(shown[st.highlight]); else pick(shown[st.highlight]) },
       }),
-      ui.button({ text: "Search messages", icon: "magnifying-glass", disabled: !text.trim(), onPress: searchMessages }),
+      ui.button({ text: "Search messages", icon: "magnifying-glass", disabled: !text.trim() || !!st.server, onPress: searchMessages }),
       ui.select({
-        w: 130, label: "Scope", value: st.all ? "all" : "project",
-        options: [{ value: "project", label: "This project" }, { value: "all", label: "All projects" }],
-        onChange: (event) => { st.all = event.value === "all"; refresh() },
+        w: 130, label: "Scope", value: st.server ? `server:${st.server}` : st.all ? "all" : "project",
+        options: [
+          { value: "project", label: "This project" }, { value: "all", label: "All projects" },
+          ...otherServers().map((s) => ({ value: `server:${s.key}`, label: s.name || s.key })),
+        ],
+        onChange: (event) => {
+          st.server = event.value.startsWith("server:") ? event.value.slice("server:".length) : ""
+          st.all = event.value === "all"
+          if (st.server) st.query = ""
+          refresh()
+        },
       }),
       ui.select({
         w: 140, label: "Provider", value: st.provider,
