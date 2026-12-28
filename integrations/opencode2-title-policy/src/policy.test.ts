@@ -17,6 +17,7 @@ import {
   parsePartialTitle,
   redate,
   refreshPrompt,
+  idleSince,
   refreshTurns,
   repairPrompt,
   repairTitle,
@@ -187,6 +188,26 @@ test("the refresh rule matches another rename --if-stale", () => {
   assert.equal(decide("Doc｜release notes", 20), "skip")
   assert.equal(decide("my own name", 20, null), "skip")
   assert.equal(refreshTurns, 3)
+  const resumed = (title: string, idle: number) =>
+    decideRefresh({ title, mark, userTurns: 3, now, idle, language: "auto" }).plan
+  assert.equal(resumed(owned, 60 * 60 * 1000), "refresh")
+  assert.equal(resumed(owned, 59 * 60 * 1000), "skip")
+  assert.equal(resumed("my own name", 5 * 60 * 60 * 1000), "skip")
+})
+
+test("a break is measured between messages, before turns the mark has not seen", () => {
+  const minute = 60 * 1000
+  const at = (type: string, created: number, completed?: number) =>
+    ({ type, text: "x", time: { created: created * minute, ...(completed ? { completed: completed * minute } : {}) } })
+  const messages = [
+    at("user", 1), at("assistant", 2, 80), // a long reply is activity
+    at("user", 90), at("assistant", 91, 92),
+    at("synthetic", 181), // injected context does not end the break
+    at("user", 182), at("assistant", 183, 184),
+    at("user", 185),
+  ]
+  assert.deepEqual([0, 1, 2, 3, 4].map((seen) => idleSince(messages, seen) / minute), [90, 90, 90, 1, 0])
+  assert.equal(idleSince([{ type: "user", text: "x" }, at("user", 90)], 0), 0)
 })
 
 // An old-looking title that already satisfies the new contract is just a

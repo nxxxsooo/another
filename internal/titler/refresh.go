@@ -13,6 +13,11 @@ import (
 // have not moved; more lets a session drift a long way under an old name.
 const RefreshTurns = 3
 
+// RefreshIdle is how long a session must sit untouched before the next user
+// turn makes its title worth checking again, whatever the turn count: a person
+// who comes back after a break often comes back with something else.
+const RefreshIdle = time.Hour
+
 // Mark is what another remembers about the last title it wrote for a session.
 // It is the only way to tell a title another owns from one a person chose:
 // both can follow the policy, and only the person's must never be replaced.
@@ -45,7 +50,9 @@ type Freshness struct {
 	Mark      *Mark
 	UserTurns int
 	Activity  time.Time
-	Language  Language
+	// Idle is the longest silence before a user turn the mark has not seen.
+	Idle     time.Duration
+	Language Language
 	// ReplaceNative treats a non-policy title on a session another has never
 	// titled as the agent's own automatic name, which is safe to replace.
 	// Callers set it only for agents that name sessions themselves; where a
@@ -62,10 +69,11 @@ type Decision struct {
 }
 
 // Decide applies the dynamic title rule. A title another owns is refreshed
-// when the session moves to a later day or gains RefreshTurns user turns; a
-// title someone else set is never replaced, except an agent's own automatic
-// name when the caller says the agent produces those, and a legacy title with
-// no mark, which needs a new name in the compact shape.
+// when the session moves to a later day, gains RefreshTurns user turns, or is
+// picked up again after RefreshIdle; a title someone else set is never
+// replaced, except an agent's own automatic name when the caller says the
+// agent produces those, and a legacy title with no mark, which needs a new
+// name in the compact shape.
 func Decide(f Freshness) Decision {
 	title := strings.TrimSpace(f.Title)
 	if title == "" {
@@ -105,6 +113,8 @@ func Decide(f Freshness) Decision {
 	case moved < 0:
 		// Compaction or a rewritten history: count from what is there now.
 		return Decision{Plan: PlanAdopt, Reason: "history shrank"}
+	case f.Idle >= RefreshIdle:
+		return Decision{Plan: PlanRefresh, Reason: "resumed after a break"}
 	}
 	return Decision{Plan: PlanSkip, Reason: "fresh"}
 }
@@ -162,4 +172,32 @@ func UserTurns(messages []model.Message) int {
 		}
 	}
 	return n
+}
+
+// IdleSince is the longest silence before any user turn after the mark's. It is
+// measured between messages, not from when the title was written, so a long
+// unbroken conversation never counts as a break. Looking at every unseen turn
+// covers agents whose hook runs only when the session exits.
+func IdleSince(messages []model.Message, mark *Mark) time.Duration {
+	if mark == nil {
+		return 0
+	}
+	var last time.Time
+	var longest time.Duration
+	turns := 0
+	for _, m := range messages {
+		if m.Role == model.RoleSystem {
+			continue
+		}
+		if m.Role == model.RoleUser && strings.TrimSpace(m.PlainText()) != "" {
+			turns++
+			if turns > mark.UserTurns && last.Unix() > 0 && m.Timestamp.Unix() > 0 {
+				longest = max(longest, m.Timestamp.Sub(last))
+			}
+		}
+		if m.Timestamp.After(last) {
+			last = m.Timestamp
+		}
+	}
+	return longest
 }

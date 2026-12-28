@@ -27,6 +27,9 @@ func TestDecideRefreshesOnlyTitlesAnotherOwns(t *testing.T) {
 		{"same day, no new turns", titler.Freshness{Title: owned, Mark: mark, UserTurns: 2, Activity: shanghaiDay(1)}, titler.PlanSkip, false},
 		{"two more turns is not yet drift", titler.Freshness{Title: owned, Mark: mark, UserTurns: 4, Activity: shanghaiDay(1)}, titler.PlanSkip, false},
 		{"three more turns is checked", titler.Freshness{Title: owned, Mark: mark, UserTurns: 5, Activity: shanghaiDay(1)}, titler.PlanRefresh, false},
+		{"one turn after an hour away is checked", titler.Freshness{Title: owned, Mark: mark, UserTurns: 3, Activity: shanghaiDay(1), Idle: time.Hour}, titler.PlanRefresh, false},
+		{"a shorter break is not", titler.Freshness{Title: owned, Mark: mark, UserTurns: 3, Activity: shanghaiDay(1), Idle: 59 * time.Minute}, titler.PlanSkip, false},
+		{"a rename by hand survives a break", titler.Freshness{Title: "my own name", Mark: mark, UserTurns: 3, Activity: shanghaiDay(1), Idle: 5 * time.Hour}, titler.PlanSkip, false},
 		{"a later day is checked and redated", titler.Freshness{Title: owned, Mark: mark, UserTurns: 3, Activity: shanghaiDay(2)}, titler.PlanRefresh, true},
 		{"shrunk history is recounted", titler.Freshness{Title: owned, Mark: mark, UserTurns: 1, Activity: shanghaiDay(1)}, titler.PlanAdopt, false},
 		{"a policy title from before marks is adopted", titler.Freshness{Title: owned, UserTurns: 9, Activity: shanghaiDay(1)}, titler.PlanAdopt, false},
@@ -217,5 +220,34 @@ func TestRefreshPromptWeightsTheEnding(t *testing.T) {
 	first := titler.BuildPrompt(titler.Request{CreatedAt: shanghaiDay(1), Messages: msgs}, titler.LangChinese)
 	if strings.Contains(first, "unchanged") || !strings.Contains(first, "MMDD is fixed to 0901") {
 		t.Error("a first title must keep the creation date and the naming prompt")
+	}
+}
+
+func TestIdleSinceMeasuresBreaksBeforeUnseenTurns(t *testing.T) {
+	start := shanghaiDay(1)
+	msg := func(role model.Role, minute int) model.Message {
+		return model.Message{Role: role, Content: "x", Timestamp: start.Add(time.Duration(minute) * time.Minute)}
+	}
+	messages := []model.Message{
+		msg(model.RoleUser, 0), msg(model.RoleAssistant, 50), // a long reply is activity
+		msg(model.RoleUser, 100), msg(model.RoleAssistant, 101),
+		msg(model.RoleSystem, 190), // injected context does not end the break
+		msg(model.RoleUser, 191), msg(model.RoleAssistant, 192),
+		msg(model.RoleUser, 193),
+	}
+	for _, tc := range []struct {
+		seen int
+		want time.Duration
+	}{{0, 90 * time.Minute}, {1, 90 * time.Minute}, {2, 90 * time.Minute}, {3, time.Minute}, {4, 0}} {
+		if got := titler.IdleSince(messages, &titler.Mark{UserTurns: tc.seen}); got != tc.want {
+			t.Errorf("IdleSince after %d turns = %v, want %v", tc.seen, got, tc.want)
+		}
+	}
+	if got := titler.IdleSince(messages, nil); got != 0 {
+		t.Errorf("IdleSince without a mark = %v, want 0", got)
+	}
+	undated := []model.Message{{Role: model.RoleUser, Content: "x"}, msg(model.RoleUser, 0)}
+	if got := titler.IdleSince(undated, &titler.Mark{}); got != 0 {
+		t.Errorf("IdleSince with an undated message = %v, want 0", got)
 	}
 }

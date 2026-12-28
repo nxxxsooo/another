@@ -1,7 +1,7 @@
 import type { Plugin } from "@opencode/plugin"
 import { diagnostic, errorDetail } from "./diagnostics.ts"
 import {
-  cleanGenerated, decideRefresh, fallbackTitle, finalizeTitle, isFallbackTitle, isLegacyTitle,
+  cleanGenerated, decideRefresh, fallbackTitle, finalizeTitle, idleSince, isFallbackTitle, isLegacyTitle,
   isRefusal, loadLanguage, mmdd, parseMark, parsePartialTitle, redate,
   refreshPrompt, repairPrompt, retryAttempts, sameLocation, titleContext, titlePrompt, topicOf,
   type Mark,
@@ -216,12 +216,14 @@ const plugin = {
         await settling.get(sessionID)
         session = await ownedSession(sessionID)
         if (!session || controller.signal.aborted) return
-        const context = titleContext(await ctx.session.context({ sessionID }))
+        const messages = await ctx.session.context({ sessionID })
+        const context = titleContext(messages)
         if (!context.users.length) return
         const previous = await markFor(sessionID)
         const now = Date.now()
         const decision = session.title?.trim() ? decideRefresh({
           title: session.title, mark: previous, userTurns: context.users.length, now, language, turn: context.turn,
+          idle: previous ? idleSince(messages, previous.userTurns) : 0,
         }) : { plan: "retry", reason: "unnamed" }
         if (decision.plan === "skip") return
         if (decision.plan === "adopt") {

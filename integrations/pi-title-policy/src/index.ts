@@ -23,8 +23,8 @@ export default function register(pi: ExtensionAPI): void {
     if (!id) return
 
     // --if-stale lets another decide whether the title is due: an untitled
-    // session is named, a title another wrote is refreshed on a new day or
-    // after a few more turns, and a name set with /name is kept. Deciding that
+    // session is named, a title another wrote is refreshed on a new day,
+    // after a few more turns, or after an hour of silence, and a name set with /name is kept. Deciding that
     // here would duplicate a policy another owns, and pi.getSessionName()
     // reports the name Pi holds in memory, which never learns about the one
     // another wrote into the session file. No --replace-native: Pi does not

@@ -130,11 +130,13 @@ func (a *App) runOMPSuggest(ctx context.Context, out io.Writer, id, sessionFile 
 		return fmt.Errorf("session has no authoritative title date")
 	}
 	turns := titler.UserTurns(conv.Messages)
+	mark := titlemark.Open().Load(omp.ProviderID, sessionID)
 	decision := titler.Decide(titler.Freshness{
 		Title:         current,
-		Mark:          titlemark.Open().Load(omp.ProviderID, sessionID),
+		Mark:          mark,
 		UserTurns:     turns,
 		Activity:      activity,
+		Idle:          titler.IdleSince(conv.Messages, mark),
 		Language:      cfg.Language,
 		ReplaceNative: source != "user",
 	})

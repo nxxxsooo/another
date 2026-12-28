@@ -78,7 +78,8 @@ func Rename(ctx context.Context, p provider.Provider, renamer provider.SessionRe
 		}
 		return o.Marks.Save(sm.Provider, sm.ID, titler.Mark{Title: title, UserTurns: turns, At: time.Now()})
 	}
-	decision := titler.Decide(titler.Freshness{Title: current, Mark: o.Marks.Load(sm.Provider, sm.ID), UserTurns: turns, Activity: activity, Language: o.Config.Language, ReplaceNative: o.ReplaceNative})
+	mark := o.Marks.Load(sm.Provider, sm.ID)
+	decision := titler.Decide(titler.Freshness{Title: current, Mark: mark, UserTurns: turns, Activity: activity, Idle: titler.IdleSince(msgs, mark), Language: o.Config.Language, ReplaceNative: o.ReplaceNative})
 	switch decision.Plan {
 	case titler.PlanSkip:
 		log("Unchanged: %s keeps %q (%s)\n", sm.ID, current, decision.Reason)

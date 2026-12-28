@@ -131,7 +131,7 @@ func (a *App) renameCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "resolve and suggest without writing")
 	cmd.Flags().BoolVar(&refresh, "refresh", false, "refresh index before rename")
 	cmd.Flags().BoolVar(&ifStale, "if-stale", false,
-		"with --auto, name an untitled session and refresh a title another wrote once the session moves to a new day or gains 3 user turns; titles set by hand are kept")
+		"with --auto, name an untitled session and refresh a title another wrote once the session moves to a new day, gains 3 user turns, or resumes after an hour idle; titles set by hand are kept")
 	cmd.Flags().BoolVar(&replaceNative, "replace-native", false,
 		"with --if-stale, treat a non-policy title on a session another never titled as the agent's own automatic name and replace it")
 	cmd.Flags().BoolVar(&skipConforming, "skip-conforming", false, "deprecated: same as --if-stale --replace-native")
@@ -179,8 +179,8 @@ func (a *App) applyRename(ctx context.Context, renamer provider.SessionRenamer, 
 
 // renameIfStale is the dynamic title a hook asks for after each turn: name a
 // session with no title another owns, refresh one another wrote once the
-// session reaches a later day or RefreshTurns more user turns, and never
-// replace a title someone else set. A refreshed title carries the date of the
+// session reaches a later day, RefreshTurns more user turns, or a user turn
+// after RefreshIdle of silence, and never replace a title someone else set. A refreshed title carries the date of the
 // latest activity, so a session resumed today reads as today's work.
 func (a *App) renameIfStale(ctx context.Context, p provider.Provider, renamer provider.SessionRenamer, sm model.Summary, replaceNative, dryRun bool) error {
 	cfg, err := titleConfig()
