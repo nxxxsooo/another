@@ -16,7 +16,8 @@ title-model calls on an ordinary turn and races two renames onto one session.
 
 The extension passes `--if-stale`, so another decides whether a title is due:
 an unnamed session is named, a title another wrote is refreshed on the first
-turn of a later day or after three more user turns, and a name set with `/name`
+turn of a later day, after three more user turns, or on the first turn after
+an hour of silence, and a name set with `/name`
 is kept. That puts the decision in the same place as the policy. It passes no
 `--replace-native`, because Pi never names a session itself — any other name
 came from a person. The extension used to decide whether to rename here

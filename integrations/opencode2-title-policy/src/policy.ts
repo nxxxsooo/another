@@ -103,10 +103,30 @@ type ContextMessage = {
   text?: string
   files?: readonly { name?: string; mime: string; description?: string }[]
   content?: readonly { type: string; text?: string }[]
+  time?: { created: number; completed?: number }
+}
+
+const isUserTurn = (message: ContextMessage) =>
+  message.type === "user" && !!(message.text?.trim() || message.files?.length)
+
+// idleSince is the longest silence before any user turn after the first
+// seenTurns. Only user and assistant messages count as activity: OpenCode
+// writes synthetic context just before a prompt, which would hide the break.
+export function idleSince(messages: readonly ContextMessage[], seenTurns: number): number {
+  let last = 0
+  let longest = 0
+  let turns = 0
+  for (const message of messages) {
+    if (message.type !== "user" && message.type !== "assistant") continue
+    const created = message.time?.created ?? 0
+    if (isUserTurn(message) && ++turns > seenTurns && last && created) longest = Math.max(longest, created - last)
+    last = Math.max(last, created, message.time?.completed ?? 0)
+  }
+  return longest
 }
 
 export function titleContext(messages: readonly ContextMessage[]) {
-  const users = messages.filter((message) => message.type === "user" && (message.text?.trim() || message.files?.length))
+  const users = messages.filter(isUserTurn)
   const userText = (message: ContextMessage) => {
     const attachments = message.files?.slice(0, 3).map((file) =>
       `${(file.name || "attachment").slice(0, 160)} (${file.mime.slice(0, 80)})${file.description ? `: ${file.description.slice(0, 300)}` : ""}`)
@@ -211,9 +231,11 @@ export function repairTitle(generated: string, created: number, configured: Titl
 }
 
 // A title the plugin wrote is checked again once the session reaches a later
-// day or gains this many user turns. The same rule governs `another rename
-// --if-stale`, which names the other agents' sessions.
+// day, gains this many user turns, or is picked up again after refreshIdle ms of
+// silence. The same rule governs `another rename --if-stale`, which names the
+// other agents' sessions.
 export const refreshTurns = 3
+export const refreshIdle = 60 * 60 * 1000
 export const retryAttempts = 3
 
 // Mark is what the plugin remembers about the last title it wrote. It is the
@@ -284,8 +306,9 @@ export function redate(title: string, at: number): string {
 export type RefreshDecision = { plan: "skip" | "refresh" | "adopt" | "retry"; reason: string }
 
 // decideRefresh is the dynamic title rule for a session that already has a
-// title. The plugin's own title is refreshed on a new day or after
-// refreshTurns user turns; any other title was set by someone else and stays.
+// title. The plugin's own title is refreshed on a new day, after
+// refreshTurns user turns, or when a user turn follows refreshIdle of silence;
+// any other title was set by someone else and stays.
 // A policy title with no mark predates marks and is adopted as the plugin's.
 // A legacy title that predates the new contract is the plugin's own history,
 // so it is renamed from scratch — never adopted, because adopting it would
@@ -296,6 +319,7 @@ export function decideRefresh(input: {
   mark?: Mark
   userTurns: number
   now: number
+  idle?: number
   language: TitleLanguage
   turn?: string
 }): RefreshDecision {
@@ -318,6 +342,7 @@ export function decideRefresh(input: {
   if (moved >= refreshTurns) return { plan: "refresh", reason: "topic may have moved" }
   // Compaction drops earlier turns from the context: count from what is there.
   if (moved < 0) return { plan: "adopt", reason: "history shrank" }
+  if ((input.idle ?? 0) >= refreshIdle) return { plan: "refresh", reason: "resumed after a break" }
   return { plan: "skip", reason: "fresh" }
 }
 

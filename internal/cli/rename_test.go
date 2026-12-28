@@ -169,14 +169,20 @@ func TestRenameIfStaleFollowsTheSession(t *testing.T) {
 	answers = []string{"0901｜迭代｜动态 标题"}
 	wantContains(t, hook(), "Renamed s to 0902｜迭代｜动态 标题")
 
+	// One turn after an hour away is enough, and the check is not repeated.
+	talk(1, day(2, 17))
+	answers = []string{"0902｜检查｜标题 触发"}
+	wantContains(t, hook(), "Renamed s to 0902｜检查｜标题 触发")
+	wantContains(t, hook(), "(fresh)")
+
 	// A person renames it. No amount of activity replaces that.
 	mustRun(t, app, "rename", "s", "--from", "alpha", "--title", "my own name")
 	talk(5, day(4, 10))
 	wantContains(t, hook(), "(set by hand)")
 	out := mustRun(t, app, "rename", "s", "--from", "alpha", "--auto", "--if-stale", "--replace-native", "--refresh")
 	wantContains(t, out, "(set by hand)")
-	if len(requests) != 4 {
-		t.Fatalf("title calls = %d, want 4", len(requests))
+	if len(requests) != 5 {
+		t.Fatalf("title calls = %d, want 5", len(requests))
 	}
 }
 

@@ -144,15 +144,15 @@ release:
 
     ## Compatibility
 
-    - **`/ref` in OpenCode Desktop reaches your other servers.** The scope
-      select lists every OpenCode server the app is connected to; choose one to
-      quote its conversations. Nothing needs installing on that server.
-      Full-text search and watching stay on the conversation's own server, and
-      `/ref` in the terminal is unchanged.
-    - **Refresh the integration after upgrading:** run
-      `another integrations install opencode --kind recall`, then quit and
-      reopen OpenCode Desktop and enable the another sessions plugin when it
-      asks. An app left running keeps the old picker.
+    - **Automatic titles are checked again when you return to a session.** The
+      first turn after at least an hour of silence now asks the title model
+      whether the title still fits, alongside the existing checks on a later
+      day and after three more user turns. That is a few more title requests;
+      titles you set by hand are still never changed.
+    - **OpenCode title plugin:** refresh it after upgrading with
+      `another integrations install opencode --kind title`, then restart
+      OpenCode. Other agents' title hooks call the another binary and need no
+      reinstall.
 
     Coverage gaps are documented per platform: see
     [Linux verification](https://github.com/nxxxsooo/another/blob/main/docs/linux-support.md)

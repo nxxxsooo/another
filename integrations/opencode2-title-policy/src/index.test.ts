@@ -23,7 +23,7 @@ after(() => {
 })
 
 type Location = { directory: string; workspaceID?: string }
-type Message = { id: string; type: string; text?: string; files?: { mime: string; name: string }[]; content?: { type: string; text: string }[] }
+type Message = { id: string; type: string; text?: string; files?: { mime: string; name: string }[]; content?: { type: string; text: string }[]; time?: { created: number; completed?: number } }
 type Event = { type: string; location?: Location; data: { sessionID: string; title?: string } }
 type Part = { type: string; text: string }
 type RequestEvent = { sessionID: string; system: Part[]; messages: { role: string; content: Part[] }[]; tools?: Record<string, unknown> }
@@ -344,6 +344,22 @@ test("normal titles are adopted, refreshed after three more turns, and redated o
     assert.equal(later.requests(), 1)
     assert.equal(later.mark()?.title, title)
   } finally { await later.cleanup() }
+})
+
+test("one turn after an hour of silence is checked once", async () => {
+  const title = `${today()}｜Fix｜Stripe retries`
+  const now = Date.now()
+  const f = await harness({ title, mark: { title, userTurns: 1, at: now }, messages: [
+    { ...user("msg_1"), time: { created: now - 2 * 3600000 } },
+    { ...user("msg_2"), time: { created: now } },
+  ] })
+  try {
+    await f.idle()
+    await until(() => f.session.title === `${today()}｜Fix｜Automatic recovery`)
+    assert.equal(f.requests(), 1)
+    await f.idle()
+    assert.equal(f.requests(), 1)
+  } finally { await f.cleanup() }
 })
 
 test("a failed periodic refresh can retry on the next turn", async () => {

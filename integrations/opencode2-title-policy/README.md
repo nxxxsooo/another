@@ -15,8 +15,9 @@ It does four things:
 3. listens for manual `Action｜object state` renames and dates them through the
    official `session.update()` API, and repairs unnamed or provisional titles
    when a turn settles;
-4. keeps its own titles current on idle: on the first turn of a later day, or
-   after three more user turns, it asks the title model whether the session
+4. keeps its own titles current on idle: on the first turn of a later day,
+   after three more user turns, or on the first turn after an hour of silence,
+   it asks the title model whether the session
    has moved on, and dates the result with the latest activity.
 
 The refresh follows the same rule as `another rename --if-stale`, which names
@@ -27,7 +28,7 @@ title with no record predates the feature and is adopted. The refresh
 prompt weighs the latest user messages, attachment metadata, and recent
 assistant text, and keeps the current action, object, and state when the model
 repeats them, so it still offers no refusal word. A kept title on a later day
-is only redated. Turns that meet neither condition make no model call.
+is only redated. Turns that meet none of these conditions make no model call.
 
 Titles in the earlier `MMDD｜Type｜Topic` shape that the plugin owns are renamed
 into the new shape the next time their session completes a turn. The rename
