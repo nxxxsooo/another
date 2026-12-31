@@ -300,7 +300,7 @@ def check():
     choose("Scope", "second")
     expect("second server lists its conversations", ["Remote cache eviction", "second"], absent=["Webhook retry backoff"])
     click("Remote cache eviction")
-    expect("comment step previews the remote conversation", ["Reference into Current conversation", "# Remote cache eviction", "OpenCode on second", "Attach"])
+    expect("comment step previews the remote conversation", ["→ this conversation", "# Remote cache eviction", "OpenCode on second", "Attach"])
     click("Back")
     click("Close")
     open_ref("heliotrope")
@@ -312,7 +312,7 @@ def check():
     expect("eye button unwatches", absent=["Stop watching"])
 
     click("Webhook retry backoff")
-    expect("comment step previews the conversation", ["From Webhook retry backoff", "# Webhook retry backoff"])
+    expect("comment step previews the conversation", ["→ this conversation", "# Webhook retry backoff"])
     click("Attach")
     expect("Attach puts a quote card in the composer",
            ["OpenCode · Webhook retry backoff"], absent=["plugin-dialog-another-sessions.ref"])

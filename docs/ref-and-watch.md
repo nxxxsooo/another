@@ -68,9 +68,9 @@ the first 3 and last 6 eligible dialogue turns, at most 2,000 runes per turn and
 24,000 total. Notification-only harness user messages do not occupy recall slots;
 full exports remain unchanged.
 
-The single optional multiline prompt has a strong heading
-`Reference into <destination or New session>` and a muted second line
-`From <source> · <provider> · <directory tail>`, both truncated by terminal cells.
+The single optional multiline prompt has the source's title as a strong heading
+and a muted second line
+`<provider> · <directory tail> → <destination or New session>`, both truncated by terminal cells.
 It uses the native large, non-centered dialog with 1-row top/bottom and 2-cell
 left/right padding. The inset field has a real numeric five-row minimum, grows
 with document content to twelve rows (bounded by terminal height), and sits on
@@ -167,8 +167,8 @@ not load plugin GUIs.
   watching asks for confirmation inside the dialog first. Rows live in a native
   virtual list, so keyboard movement and hover highlight work as in the TUI.
 - Picking a row (Enter in the filter, or a click) switches the dialog to a comment
-  step: a centered column at most 600 wide holding a header (`Reference into <this
-  conversation>`, `From <title> · <provider> · <directory>`), a preview, a multiline
+  step: a centered column at most 600 wide holding a header (the
+  picked title, then `<provider> · <directory> → this conversation`), a preview, a multiline
   field ("How should the assistant use this conversation? (optional)", the TUI's
   wording), **Attach** and **Back**. In the multiline field Enter inserts a newline,
   so ⌘Enter (Ctrl+Enter elsewhere) attaches and Esc goes back to the list with the
@@ -252,10 +252,10 @@ list request, and announces renamed, new and removed sessions within about 30
 seconds; the MCP servers on a machine share that scan. A reference already
 attached keeps the title it was attached with.
 
-After a row is picked, titles come from what was read last. `From <title>`, the
-card label and the list row take the heading of the fetched context, which is
-newer than the list. `Reference into <title>` takes the destination's title from
-the list, because the app does not notice a rename made by another process.
+After a row is picked, its title in the header, the card label and the list row
+is the heading of the fetched context, which is newer than the list. The Desktop
+header does not name the destination: the largest text must be what was picked,
+and the app does not notice a rename made by another process.
 
 On a store of about 2,100 OpenCode sessions (3.6 GB), listing all projects across
 nine agents took 0.17 s, against 0.02 s without the refresh.

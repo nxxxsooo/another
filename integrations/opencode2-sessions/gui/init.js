@@ -29,7 +29,7 @@ module.exports = plugin.defineWindow((ctx) => {
 
   function fresh(session, initial) {
     return {
-      open: false, session, title: session?.title ?? "", directory: session?.directory ?? "", serverId: session?.serverId,
+      open: false, session, directory: session?.directory ?? "", serverId: session?.serverId,
       all: initial?.all ?? false, server: "", query: initial?.query ?? "", provider: "all", project: "",
       sessions: [], loading: true, failure: undefined, listRev: 0,
       highlight: 0, scrollTo: 0, live: undefined, working: undefined, confirm: undefined, picked: undefined, preview: undefined, generation: 0,
@@ -100,8 +100,6 @@ module.exports = plugin.defineWindow((ctx) => {
     st.loading = true; st.failure = undefined; touch()
     load(st.all, st.query, st.server).then((list) => {
       if (mine !== st.generation) return
-      // The app misses a rename made by another process; the list does not.
-      if (!st.server) st.title = list.find((s) => s.provider === "opencode" && s.id === st.session.id)?.title || st.title
       st.sessions = list; st.listRev++; st.highlight = 0; st.scrollTo = 0; st.loading = false
       if (st.provider !== "all" && !lib.providersOf(list, st.session.id).includes(st.provider)) st.provider = "all"
       if (st.project && !projectsOf(list).some((p) => p.key === st.project)) st.project = ""
@@ -248,7 +246,6 @@ module.exports = plugin.defineWindow((ctx) => {
     if (st.open && key === "Escape") back()
   })
   Sessions.Changed.Connect((session) => {
-    if (st.open && session.id === st.session.id && session.title && session.title !== st.session.title) { st.title = session.title; touch() }
     if (st.open && st.sessions.some((s) => s.provider === "opencode" && s.id === session.id)) touch()
   })
 
@@ -350,8 +347,8 @@ module.exports = plugin.defineWindow((ctx) => {
     return ui.col({ w: "full", h: "full", pad: 16, align: "center" }, [
       ui.col({ w: "full", maxW: COLUMN, gap: 12 }, [
         ui.col({ gap: 2 }, [
-          ui.text(`Reference into ${st.title || "this conversation"}`, { size: 15, color: "text-strong", truncate: true }),
-          ui.text(`From ${s.title || s.id} · ${s.server ? serverName(s.server) : lib.providerName(s.provider)}${tail ? ` · ${tail}` : ""}`, { color: "text-weak", truncate: true }),
+          ui.text(s.title || s.id, { size: 15, color: "text-strong", truncate: true }),
+          ui.text(`${s.server ? serverName(s.server) : lib.providerName(s.provider)}${tail ? ` · ${tail}` : ""} → this conversation`, { color: "text-weak", truncate: true }),
         ]),
         previewBox(),
         ui.field({

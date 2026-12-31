@@ -72,9 +72,8 @@ export function commentLineCount(text: string, width: number) {
 
 export function commentHeader(source: string, destination: string, provider: string, directory: string, width: number) {
   const tail = directoryTail(directory)
-  const suffix = ` · ${providerName(provider)}${tail ? ` · ${tail}` : ""}`
   return {
-    title: truncate(`Reference into ${destination || "New session"}`, width),
-    source: truncate(`From ${truncate(source, Math.max(1, width - 5 - textWidth(suffix)))}${suffix}`, width),
+    title: truncate(source, width),
+    route: truncate(`${providerName(provider)}${tail ? ` · ${tail}` : ""} → ${destination || "New session"}`, width),
   }
 }

@@ -236,7 +236,7 @@ test("picking a row opens a comment step naming the conversation, and Attach ins
   await settle()
   press(rowsOf(h.render())[0])
   const root = h.render()
-  assert.deepEqual(texts(root).slice(0, 2), ["Reference into This conversation", "From Fix login bug · Codex · /work/app"])
+  assert.deepEqual(texts(root).slice(0, 2), ["Fix login bug", "Codex · /work/app → this conversation"])
   const field = commentField(root)
   assert.equal(field.a.editor, h.note)
   assert.equal(field.a.placeholder, "How should the assistant use this conversation? (optional)")
@@ -451,25 +451,12 @@ test("reopening the picker shows a conversation's new title", async () => {
 })
 
 test("the comment step and the quote use the title the conversation has now", async () => {
-  const mine = { ...sessions[0], title: "Renamed elsewhere" }
-  const h = host({
-    routed: { id: "ses_me", title: "Stale app title", directory: "/work/app", serverId: "local" },
-    handlers: handlers({
-      "another.sessions.ref/list": () => ok({ sessions: [mine, ...sessions.slice(1)] }),
-      "another.sessions.ref/context": () => ok({ text: "# Renamed after listing\n\n- Agent: Codex\n" }),
-    }),
-  })
+  const h = host({ handlers: handlers({ "another.sessions.ref/context": () => ok({ text: "# Renamed after listing\n\n- Agent: Codex\n" }) }) })
   h.command.run("")
   await settle()
   press(rowsOf(h.render())[0])
   await settle()
-  const shown = texts(h.render())
-  assert.ok(shown.includes("Reference into Renamed elsewhere"))
-  assert.ok(shown.some(t => t.startsWith("From Renamed after listing · Codex")))
-  h.sessionsChanged.Fire({ id: "ses_me", title: "Stale app title" })
-  assert.ok(texts(h.render()).includes("Reference into Renamed elsewhere"), "an unrelated change keeps the listed title")
-  h.sessionsChanged.Fire({ id: "ses_me", title: "Renamed here" })
-  assert.ok(texts(h.render()).includes("Reference into Renamed here"))
+  assert.equal(texts(h.render())[0], "Renamed after listing")
   press([...walk(h.render())].find(n => n.t === "button" && n.a.text === "Back")!)
   assert.equal(rowTitles(h.render())[0], "Renamed after listing")
   press(rowsOf(h.render())[0])

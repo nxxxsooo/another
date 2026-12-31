@@ -42,16 +42,16 @@ test("provider footer columns and marker slots are fixed-width and never appende
   assert.equal(providerName("claude-code"), "Claude")
 })
 
-test("comment headers preserve provider/path and truncate both lines by display cells", () => {
+test("comment headers lead with the source, then its provider/path and destination, and truncate both lines by display cells", () => {
   for (const width of [84, 48]) {
     const header = commentHeader("长标题".repeat(40), "Destination ".repeat(30), "opencode", "/Users/p/sync/GitHub/another", width)
-    assert.ok(header.title.startsWith("Reference into "))
+    assert.ok(header.title.startsWith("长标题"))
     assert.ok(header.title.endsWith("…"))
     assert.ok(textWidth(header.title) <= width)
-    assert.ok(textWidth(header.source) <= width)
-    assert.ok(header.source.endsWith(" · OpenCode · sync/GitHub/another"))
+    assert.ok(textWidth(header.route) <= width)
+    assert.ok(header.route.startsWith("OpenCode · sync/GitHub/another → "))
   }
-  assert.equal(commentHeader("Source", "", "pi", "", 84).title, "Reference into New session")
+  assert.deepEqual(commentHeader("Source", "", "pi", "", 84), { title: "Source", route: "Pi → New session" })
 })
 
 test("comment field has a real five-row minimum, grows to twelve and respects terminal height", () => {

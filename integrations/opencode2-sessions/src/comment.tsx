@@ -37,7 +37,7 @@ export function commentPrompt(context: Context): CommentPrompt {
         return <box paddingTop={1} paddingBottom={1} paddingLeft={2} paddingRight={2} gap={1}>
           <box>
             <text fg={theme.text.base} attributes={TextAttributes.BOLD} wrapMode="none">{header().title}</text>
-            <text fg={theme.text.muted} wrapMode="none">{header().source}</text>
+            <text fg={theme.text.muted} wrapMode="none">{header().route}</text>
           </box>
           {/* One raised/high surface for frame and field; 2 cells by 1 row
               reads as an even inset in a terminal grid. */}
