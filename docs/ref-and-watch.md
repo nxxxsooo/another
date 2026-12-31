@@ -252,6 +252,11 @@ list request, and announces renamed, new and removed sessions within about 30
 seconds; the MCP servers on a machine share that scan. A reference already
 attached keeps the title it was attached with.
 
+After a row is picked, titles come from what was read last. `From <title>`, the
+card label and the list row take the heading of the fetched context, which is
+newer than the list. `Reference into <title>` takes the destination's title from
+the list, because the app does not notice a rename made by another process.
+
 On a store of about 2,100 OpenCode sessions (3.6 GB), listing all projects across
 nine agents took 0.17 s, against 0.02 s without the refresh.
 

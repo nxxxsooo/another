@@ -35,7 +35,7 @@ function fixture() {
     const scoped = rows.filter(s => args.includes("--all") || s.project_path === "project")
     if (args[0] === "list") return JSON.stringify(scoped)
     if (args[0] === "search") return JSON.stringify({ results: scoped.map(session => ({ session, match_type: "content" })), content_index: {} })
-    if (args[0] === "context") return "# Bounded session reference"
+    if (args[0] === "context") return "# Member\n\nBounded session reference"
     throw new Error(`Unexpected command: ${args}`)
   } }
   return { context, dependencies, rows, busy, groups, menus, prompts, notices, calls, confirms, rpcCalls, comments, created,
@@ -51,7 +51,7 @@ test("reference captures route before I/O and attaches optional comment then con
   const command = createSessionsCommand(f.context, f.dependencies)
   await command.open()
   assert.equal(f.prompts[0].sessionID, "ses_super"); assert.equal(f.prompts[0].resume, true)
-  assert.match(f.prompts[0].text, /Use this evidence\n\n# Bounded/)
+  assert.match(f.prompts[0].text, /Use this evidence\n\n# Member\n\nBounded/)
   assert.equal(f.prompts[0].delivery, "steer")
   assert.equal(f.confirms.length, 0)
   assert.equal(f.comments[0].sourceTitle, "Member")
@@ -193,7 +193,7 @@ test("one multiline comment sends, empty comment sends, Escape cancels without h
     assert.equal(f.confirms.length, 0); assert.equal(f.comments.length, 1)
     assert.equal(f.created.length, response === undefined ? 0 : 1)
     assert.equal(f.prompts.length, response === undefined ? 0 : 1)
-    if (response !== undefined) assert.equal(f.prompts[0].text, `${response ? response + "\n\n" : ""}# Bounded session reference`)
+    if (response !== undefined) assert.equal(f.prompts[0].text, `${response ? response + "\n\n" : ""}# Member\n\nBounded session reference`)
   }
   const established = fixture(); established.fresh(); established.select(() => "opencode:ses_member")
   await createSessionsCommand(established.context, established.dependencies).open()

@@ -25,6 +25,12 @@ export const listArgs = (all: boolean, query: string) => query
   ? ["search", "--json", "--cached", "--no-wait", ...(all ? ["--all"] : []), "--", query]
   : ["list", "--json", "--cached", ...(all ? ["--all"] : [])]
 
+// A context is read after the list, so its heading holds the newer title.
+export const contextTitle = (text: string, fallback: string) => {
+  const title = /^# (.+)/.exec(text)?.[1].trim()
+  return title && title !== "Untitled session" ? title : fallback
+}
+
 export const contextArgs = (session: Pick<Session, "id" | "provider">, all: boolean) =>
   ["context", session.id, "--provider", session.provider, "--cached", ...(all ? ["--all"] : [])]
 

@@ -173,7 +173,7 @@ const sessions = [
 ]
 const handlers = (overrides: Record<string, (input: any) => any> = {}) => ({
   "another.sessions.ref/list": () => ok({ sessions }),
-  "another.sessions.ref/context": ({ id }: { id: string }) => ok({ text: `# Context of ${id}\n\n` }),
+  "another.sessions.ref/context": ({ id }: { id: string }) => ok({ text: `# ${sessions.find(s => s.id === id)?.title}\n\n` }),
   "another.sessions.watch/status": () => ok({ groups: {} }),
   "another.sessions.watch/add": ({ supervisor, member }: any) => ok({ groups: { [supervisor]: [member] } }),
   "another.sessions.watch/rm": () => ok({ groups: {} }),
@@ -221,7 +221,7 @@ test("the picker lists this project's other conversations and quotes the picked 
   assert.deepEqual(h.calls.find(c => c.method === "context")!.input, { directory: "/work/app", all: false, id: "c1", provider: "codex" })
   assert.deepEqual(h.log, ["open:ref", "close", "attach", "focus"])
   assert.deepEqual(h.quotes, [{
-    text: "# Context of c1", label: "Codex · Fix login bug",
+    text: "# Fix login bug", label: "Codex · Fix login bug",
     source: "the Codex conversation \"Fix login bug\" (another context c1 --provider codex)", focus: true,
   }])
   assert.deepEqual(h.inserted, [], "an empty comment inserts nothing")
@@ -236,7 +236,7 @@ test("picking a row opens a comment step naming the conversation, and Attach ins
   await settle()
   press(rowsOf(h.render())[0])
   const root = h.render()
-  assert.deepEqual(texts(root).slice(0, 2), ["Reference into this conversation", "From Fix login bug · Codex · /work/app"])
+  assert.deepEqual(texts(root).slice(0, 2), ["Reference into This conversation", "From Fix login bug · Codex · /work/app"])
   const field = commentField(root)
   assert.equal(field.a.editor, h.note)
   assert.equal(field.a.placeholder, "How should the assistant use this conversation? (optional)")
@@ -448,6 +448,35 @@ test("reopening the picker shows a conversation's new title", async () => {
   await settle()
   assert.deepEqual(before, ["First name"])
   assert.deepEqual(rowTitles(h.render()), ["Second name"])
+})
+
+test("the comment step and the quote use the title the conversation has now", async () => {
+  const mine = { ...sessions[0], title: "Renamed elsewhere" }
+  const h = host({
+    routed: { id: "ses_me", title: "Stale app title", directory: "/work/app", serverId: "local" },
+    handlers: handlers({
+      "another.sessions.ref/list": () => ok({ sessions: [mine, ...sessions.slice(1)] }),
+      "another.sessions.ref/context": () => ok({ text: "# Renamed after listing\n\n- Agent: Codex\n" }),
+    }),
+  })
+  h.command.run("")
+  await settle()
+  press(rowsOf(h.render())[0])
+  await settle()
+  const shown = texts(h.render())
+  assert.ok(shown.includes("Reference into Renamed elsewhere"))
+  assert.ok(shown.some(t => t.startsWith("From Renamed after listing · Codex")))
+  h.sessionsChanged.Fire({ id: "ses_me", title: "Stale app title" })
+  assert.ok(texts(h.render()).includes("Reference into Renamed elsewhere"), "an unrelated change keeps the listed title")
+  h.sessionsChanged.Fire({ id: "ses_me", title: "Renamed here" })
+  assert.ok(texts(h.render()).includes("Reference into Renamed here"))
+  press([...walk(h.render())].find(n => n.t === "button" && n.a.text === "Back")!)
+  assert.equal(rowTitles(h.render())[0], "Renamed after listing")
+  press(rowsOf(h.render())[0])
+  attachButton(h.render()).a.onPress()
+  await settle()
+  assert.equal(h.quotes[0].label, "Codex · Renamed after listing")
+  assert.match(h.quotes[0].source, /"Renamed after listing"/)
 })
 
 test("filtering, the provider select and ⌘Enter search messages drive the list", async () => {

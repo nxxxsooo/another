@@ -202,6 +202,12 @@ function serverContext(session, serverName, first, last) {
   ].join("")
 }
 
+// A context is read after the list, so its heading holds the newer title.
+const contextTitle = (text, fallback) => {
+  const title = /^# (.+)/.exec(text)?.[1].trim()
+  return title && title !== "Untitled session" ? title : fallback
+}
+
 // The first few non-empty lines of a conversation context, each cut short, for a preview.
 function previewLines(text, count = 6, width = 160) {
   const lines = []
@@ -213,4 +219,4 @@ function previewLines(text, count = 6, width = 160) {
   return lines
 }
 
-module.exports = { projectKey, inProject, listProjects, previewLines, providerName, truncate, directoryTail, parseReferenceInput, checkSessions, parseStatus, rowDirectory, visibleSessions, providersOf, ago, referenceQuote, sessionKey, serverSessions, serverContext }
+module.exports = { projectKey, inProject, listProjects, contextTitle, previewLines, providerName, truncate, directoryTail, parseReferenceInput, checkSessions, parseStatus, rowDirectory, visibleSessions, providersOf, ago, referenceQuote, sessionKey, serverSessions, serverContext }

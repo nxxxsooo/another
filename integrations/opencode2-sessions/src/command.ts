@@ -3,7 +3,7 @@ import type { Context, DialogSelectAction } from "@opencode/plugin/tui/context"
 import { runAnother, type Run } from "./cli.ts"
 import { parseStatus, watchRPC, type WatchStatus } from "./watch.ts"
 import { inProject, listProjects, scopeDirectory, sessionOption } from "./format.ts"
-import { contextArgs, listArgs, parseReferenceInput, parseSessions, type Session } from "./ref.ts"
+import { contextArgs, contextTitle, listArgs, parseReferenceInput, parseSessions, type Session } from "./ref.ts"
 
 export type CommentPrompt = (options: { sourceTitle: string; destinationTitle: string; provider: string; directory: string; placeholder: string }, signal: AbortSignal) => Promise<string | undefined>
 // Ctrl+P is reserved for the global palette and picker navigation. Alt+P is
@@ -123,7 +123,7 @@ export function createSessionsCommand(context: Context, dependencies: { run?: Ru
         }
         const text = await step("cli.context", () => run(contextArgs(source, all), cwd))
         profile("comment.visible", performance.now() - started)
-        const comment = await dependencies.comment({ sourceTitle: source.title || source.id, destinationTitle: current?.title || "New session", provider: source.provider, directory: source.project_path, placeholder: "How should the assistant use this conversation? (optional)" }, controller.signal)
+        const comment = await dependencies.comment({ sourceTitle: contextTitle(text, source.title || source.id), destinationTitle: current?.title || "New session", provider: source.provider, directory: source.project_path, placeholder: "How should the assistant use this conversation? (optional)" }, controller.signal)
         if (disposed || comment === undefined) return
         const spoken = supervisor ? await step("message.list", () => context.client.message.list({ sessionID: supervisor, type: "user", limit: 1, order: "desc" })) : undefined
         const fresh = !spoken?.data.length
