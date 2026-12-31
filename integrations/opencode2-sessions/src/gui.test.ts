@@ -252,18 +252,25 @@ test("picking a row opens a comment step naming the conversation, and Attach ins
   assert.deepEqual(h.inserted, ["Use this to fix the login bug.\nKeep the tests."])
 })
 
-const long = ["# Context of c1", "", "  first line  ", "second", "", "third", "fourth", "fifth", "sixth", "seventh", "x".repeat(400)].join("\n")
+const long = [
+  "# Context of c1", "", "- Agent: Codex", "- Turns: 40, 3 shown", "", "> Excerpt from another agent's session.", "",
+  "## 1 · User · 2026-12-14 10:00 UTC", "", "First question", "", "## Heading in a message", "",
+  "*… 37 turns omitted …*", "", "## 39 · Assistant", "", "  indented", "answer", "", "## 40 · User · 2026-12-14 11:00 UTC", "", "Last question", "",
+].join("\n")
 const previewBox = (root: Node) => [...walk(root)].find(n => n.t === "col" && n.a.label === "Preview")!
 const previewTexts = (root: Node) => [...walk(previewBox(root).b)].filter(n => n.t === "text").map(n => String(n.a))
 
-test("preview lines are the first non-empty lines of the context, each cut short", () => {
-  assert.deepEqual(lib.previewLines(long), ["# Context of c1", "first line", "second", "third", "fourth", "fifth"])
-  assert.deepEqual(lib.previewLines("a\r\n\r\n b \n"), ["a", "b"])
-  assert.deepEqual(lib.previewLines(""), [])
-  assert.equal(lib.previewLines("x".repeat(400))[0].length, 160)
+test("preview turns are the messages of a context, without its header and with the gaps between them", () => {
+  assert.deepEqual(lib.previewTurns(long), [
+    { role: "User", at: "2026-12-14T10:00:00Z", omitted: undefined, text: "First question\n\n## Heading in a message" },
+    { role: "Assistant", at: "", omitted: 37, text: "indented\nanswer" },
+    { role: "User", at: "2026-12-14T11:00:00Z", omitted: undefined, text: "Last question" },
+  ])
+  assert.deepEqual(lib.previewTurns("# Title\r\n\r\n## User\r\n\r\nhi\r\n\r\n*… turns omitted …*\r\n\r\n## Assistant\r\n\r\nyes\r\n").map((t: any) => [t.role, t.omitted, t.text]), [["User", undefined, "hi"], ["Assistant", true, "yes"]])
+  assert.deepEqual(lib.previewTurns("# Only a header\n"), [])
 })
 
-test("the comment step centers a 600-wide column holding the header, preview, field and footer", async () => {
+test("the comment step centers a 720-wide column holding the header, preview, field and footer", async () => {
   const h = host({ handlers: handlers() })
   h.command.run("")
   await settle()
@@ -272,14 +279,14 @@ test("the comment step centers a 600-wide column holding the header, preview, fi
   const root = h.render()
   assert.equal(root.a.align, "center")
   const column = root.b[0]
-  assert.equal(column.a.maxW, 600)
+  assert.equal(column.a.maxW, 720)
   const inside = [...walk(column.b)]
   for (const t of ["field", "button"]) assert.ok(inside.some(n => n.t === t), `${t} is inside the column`)
   assert.ok(inside.includes(previewBox(root)))
   assert.equal(inside.filter(n => n.t === "button").length, 2)
 })
 
-test("picking shows a loader, then a short preview, and Attach reuses the fetched context", async () => {
+test("picking shows a loader, then the turns, and Attach reuses the fetched context", async () => {
   let release!: (value: unknown) => void
   const pending = new Promise(resolve => { release = resolve })
   const h = host({ handlers: handlers({ "another.sessions.ref/context": () => pending }) })
@@ -290,12 +297,16 @@ test("picking shows a loader, then a short preview, and Attach reuses the fetche
   assert.equal(h.calls.filter(c => c.method === "context").length, 1)
   release(ok({ text: long }))
   await settle()
-  assert.deepEqual(previewTexts(h.render()), ["Preview", "# Context of c1", "first line", "second", "third", "fourth", "fifth"])
+  const shown = previewTexts(h.render())
+  assert.equal(shown[0], "You")
+  assert.ok(shown.includes("37 turns omitted"))
+  assert.equal(shown.at(-1), "Last question")
+  assert.equal(previewBox(h.render()).b[0].a.stickBottom, true, "the preview opens at the latest turn")
   press(attachButton(h.render()))
   await settle()
   assert.equal(h.calls.filter(c => c.method === "context").length, 1, "Attach reuses the preview's fetch")
   assert.equal(h.quotes.length, 1)
-  assert.match(h.quotes[0].text, /^# Context of c1\n\n {2}first line/)
+  assert.match(h.quotes[0].text, /^# Context of c1\n\n- Agent: Codex/)
 })
 
 test("Attach while the preview is still loading waits for that fetch", async () => {
@@ -321,7 +332,7 @@ test("a failed preview shows a short error and Attach fetches again", async () =
   await settle()
   press(rowsOf(h.render())[0])
   await settle()
-  assert.deepEqual(previewTexts(h.render()), ["Preview", "Could not load a preview: context request to another.sessions.ref failed with HTTP 500: boom"])
+  assert.deepEqual(previewTexts(h.render()), ["Could not load a preview: context request to another.sessions.ref failed with HTTP 500: boom"])
   assert.equal(h.toasts.length, 0, "a failed preview is quiet; only Attach toasts")
   h.note.SetText("note")
   press(attachButton(h.render()))

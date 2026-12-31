@@ -11,7 +11,7 @@ const DIALOG = "ref"
 const ROW = 34
 const LIMIT = 200
 const FRESH = 30_000
-const COLUMN = 600
+const COLUMN = 720
 const PAGE = 200
 const PAGES = 5
 // another's source violet and target mint. The host theme colors everything else;
@@ -170,11 +170,11 @@ module.exports = plugin.defineWindow((ctx) => {
   function contextOf(s) {
     const key = JSON.stringify([st.serverId, st.directory, st.all, lib.sessionKey(s)])
     if (st.preview?.key === key && st.preview.status !== "error") return st.preview
-    const entry = { key, status: "loading", text: "", lines: [], error: "" }
+    const entry = { key, status: "loading", text: "", turns: [], error: "" }
     const live = () => st.open && st.preview === entry
     const fetched = s.server ? serverContext(s) : call(REF, "context", { directory: st.directory, all: st.all, id: s.id, provider: s.provider })
     entry.promise = fetched.then(({ text }) => {
-      entry.text = text; entry.lines = lib.previewLines(text); entry.status = "ready"
+      entry.text = text; entry.turns = lib.previewTurns(text); entry.status = "ready"
       retitle(s, lib.contextTitle(text, s.title))
       if (live()) touch()
       return text
@@ -281,14 +281,16 @@ module.exports = plugin.defineWindow((ctx) => {
     const busy = isBusy(s), watched = isWatched(s)
     const dir = lib.rowDirectory(s.project_path, st.directory, st.all || !!s.server)
     const cells = [
-      ui.box(busy ? { w: 6, h: 6, radius: 3, fill: "accent", help: "Running" } : { w: 6, h: 6, radius: 3 }),
-      ui.text(s.server ? serverName(s.server) : lib.providerName(s.provider), { w: 68, color: st.highlight === index ? ink().source : s.server ? "text-interactive" : "text-weak", truncate: true }),
+      ui.text(s.server ? serverName(s.server) : lib.providerName(s.provider), { w: 72, color: st.highlight === index ? ink().source : s.server ? "text-interactive" : "text-weak", truncate: true }),
       ui.text(s.title || s.id, { grow: 1, shrink: true, color: "text-base", truncate: true }),
     ]
-    if (dir) cells.push(ui.text(dir, { maxW: 320, color: "text-weak", truncate: true }))
+    if (dir) cells.push(ui.text(dir, { w: 210, color: "text-weak", truncate: true }))
     cells.push(st.working === key
       ? ui.row({ w: 72, justify: "end" }, [ui.loader({ size: 14 })])
-      : ui.text(lib.ago(s.updated_at, Date.now()), { w: 72, color: "text-weak", textAlign: "end", noWrap: true }))
+      : ui.row({ w: 72, gap: 6, justify: "end", align: "center" }, [
+          ...(busy ? [ui.box({ w: 6, h: 6, radius: 3, fill: "accent", help: "Running" })] : []),
+          ui.text(lib.ago(s.updated_at, Date.now()), { color: "text-weak", noWrap: true }),
+        ]))
     cells.push(ui.row({ w: 28, justify: "center" }, [ui.iconButton({
       icon: "outline-quote", size: "small", label: "Quote without a comment",
       help: `Quote now, skipping the comment (Shift+Enter)`, disabled: !!st.working,
@@ -301,7 +303,7 @@ module.exports = plugin.defineWindow((ctx) => {
     })] : []))
     /** @type {UiOptionProps} */
     const props = {
-      key, direction: "row", h: ROW, px: 8, gap: 10, align: "center", radius: 6, hover: "surface-hover", selected: st.highlight === index,
+      key, direction: "row", h: ROW, px: 10, gap: 12, align: "center", radius: 6, hover: "surface-hover", selected: st.highlight === index,
       onHover: (event) => { if (event.entered && st.highlight !== index) { st.highlight = index; touch() } },
       onPress: () => { pick(s) },
     }
@@ -334,17 +336,29 @@ module.exports = plugin.defineWindow((ctx) => {
     ])
   }
 
+  function previewTurn(turn) {
+    const mine = turn.role === "User"
+    return ui.col({ w: "full", gap: 4 }, [
+      ...(turn.omitted ? [ui.text(turn.omitted === true ? "Some turns omitted" : `${turn.omitted} turns omitted`, { w: "full", size: 12, color: "text-weaker", textAlign: "center", mb: 8 })] : []),
+      ui.row({ gap: 8, align: "center" }, [
+        ui.text(mine ? "You" : "Assistant", { size: 12, weight: "medium", color: mine ? "text-strong" : "text-weak" }),
+        ...(turn.at ? [ui.text(lib.ago(turn.at, Date.now()), { size: 12, color: "text-weaker" })] : []),
+      ]),
+      ui.text(lib.truncate(turn.text, 600), { w: "full", color: mine ? "text-base" : "text-weak", wrap: true, maxLines: 6 }),
+    ])
+  }
+
+  // Opens at the latest turns, which say best what the conversation is about now.
   function previewBox() {
     const p = st.preview
-    let content
-    if (!p || p.status === "loading") content = [ui.row({ gap: 8, align: "center" }, [ui.loader({ size: 14 }), ui.text("Loading the conversation…", { color: "text-weak" })])]
-    else if (p.status === "error") content = [ui.text(`Could not load a preview: ${lib.truncate(p.error, 200)}`, { color: "text-weak" })]
-    else if (!p.lines.length) content = [ui.text("This conversation has no text yet.", { color: "text-weak" })]
-    else content = p.lines.map((line) => ui.text(line, { color: "text-weak", truncate: true }))
-    return ui.col({ w: "full", gap: 4, pad: 10, fill: "surface-1", border: "border-weak", radius: 8, clip: true, label: "Preview" }, [
-      ui.text("Preview", { size: 12, color: "text-weaker" }),
-      ...content,
-    ])
+    /** @type {UiBoxProps} */
+    const props = { w: "full", grow: 1, minH: 0, fill: "surface-1", border: "border-weak", radius: 8, clip: 8, label: "Preview" }
+    /** @param {UiNode} node */
+    const only = (node) => ui.col({ ...props, pad: 14, center: true }, [node])
+    if (!p || p.status === "loading") return only(ui.row({ gap: 8, align: "center" }, [ui.loader({ size: 14 }), ui.text("Loading the conversation…", { color: "text-weak" })]))
+    if (p.status === "error") return only(ui.text(`Could not load a preview: ${lib.truncate(p.error, 200)}`, { color: "text-weak" }))
+    if (!p.turns.length) return only(ui.text("This conversation has no text yet.", { color: "text-weak" }))
+    return ui.col(props, [ui.col({ w: "full", grow: 1, minH: 0, pad: 14, gap: 16, scrollY: true, stickBottom: true }, p.turns.map(previewTurn))])
   }
 
   function commentBody() {
@@ -352,7 +366,7 @@ module.exports = plugin.defineWindow((ctx) => {
     const tail = lib.directoryTail(s.project_path)
     const busy = st.working === lib.sessionKey(s)
     return ui.col({ w: "full", h: "full", pad: 16, align: "center" }, [
-      ui.col({ w: "full", maxW: COLUMN, gap: 12 }, [
+      ui.col({ w: "full", h: "full", maxW: COLUMN, gap: 12 }, [
         ui.row({ gap: 10, align: "center" }, [
           ui.box({ w: 3, h: 38, radius: 2, fill: MARK }),
           ui.col({ gap: 2, grow: 1, minW: 0 }, [
@@ -385,15 +399,17 @@ module.exports = plugin.defineWindow((ctx) => {
     const { visible, providers, projects } = derive()
     const shown = visible.slice(0, LIMIT)
     const text = filter.Text()
-    const controls = [
+    const search = [
       ui.field({
         editor: filter, placeholder: "Filter by title, directory or provider", size: "large", icon: "magnifying-glass",
         clearable: text.length > 0, grow: 1, keys: ["ArrowUp", "ArrowDown"], label: "Filter conversations",
         onSubmit: (event) => { if (event.mod) searchMessages(); else if (event.shift) void attachNow(shown[st.highlight]); else pick(shown[st.highlight]) },
       }),
       ui.button({ text: "Search messages", icon: "magnifying-glass", disabled: !text.trim() || !!st.server, onPress: searchMessages }),
+    ]
+    const filters = [
       ui.select({
-        key: "scope", w: 130, label: "Scope", value: st.server ? `server:${st.server}` : st.all ? "all" : "project",
+        key: "scope", label: "Scope", value: st.server ? `server:${st.server}` : st.all ? "all" : "project",
         options: [
           { value: "project", label: "This project" }, { value: "all", label: "All projects" },
           ...otherServers().map((s) => ({ value: `server:${s.key}`, label: s.name || s.key })),
@@ -406,18 +422,22 @@ module.exports = plugin.defineWindow((ctx) => {
           refresh()
         },
       }),
-      ui.select({
-        key: "provider", w: 140, label: "Provider", value: st.provider,
-        options: [{ value: "all", label: "All providers" }, ...providers.map((p) => ({ value: p, label: lib.providerName(p) }))],
-        onChange: (event) => { st.provider = event.value; st.highlight = 0; st.scrollTo = 0; touch() },
-      }),
     ]
-    if (st.all || st.server) controls.push(ui.select({
-      key: "project", w: 150, label: "Project", value: st.project,
+    if (st.all || st.server) filters.push(ui.select({
+      key: "project", maxW: 260, label: "Project", value: st.project,
       options: [{ value: "", label: "Any project" }, ...projects.map((p) => ({ value: p.key, label: `${p.name} (${p.count})` }))],
       onChange: (event) => { st.project = event.value; st.highlight = 0; st.scrollTo = 0; touch() },
     }))
-    const rows = [ui.row({ gap: 8, align: "center" }, controls)]
+    filters.push(
+      ui.select({
+        key: "provider", label: "Provider", value: st.provider,
+        options: [{ value: "all", label: "All providers" }, ...providers.map((p) => ({ value: p, label: lib.providerName(p) }))],
+        onChange: (event) => { st.provider = event.value; st.highlight = 0; st.scrollTo = 0; touch() },
+      }),
+      ui.box({ grow: 1 }),
+      ui.text(st.loading || st.failure ? "" : `${visible.length} conversation${visible.length === 1 ? "" : "s"}`, { size: 12, color: "text-weaker", noWrap: true, px: 10 }),
+    )
+    const rows = [ui.row({ gap: 8, align: "center" }, search), ui.row({ gap: 4, align: "center" }, filters)]
     if (st.query) rows.push(ui.row({ gap: 6, align: "center" }, [
       ui.text(`Messages matching “${st.query}”`, { size: 12, color: "text-weak" }),
       ui.iconButton({ icon: "close-small", size: "small", label: "Clear message search", onPress: () => { st.query = ""; refresh() } }),

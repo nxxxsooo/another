@@ -208,15 +208,28 @@ const contextTitle = (text, fallback) => {
   return title && title !== "Untitled session" ? title : fallback
 }
 
-// The first few non-empty lines of a conversation context, each cut short, for a preview.
-function previewLines(text, count = 6, width = 160) {
-  const lines = []
-  for (const line of String(text).split(/\r?\n/)) {
-    const trimmed = line.trim()
-    if (trimmed) lines.push(truncate(trimmed, width))
-    if (lines.length >= count) break
+// The turns of a conversation context, for a preview. `omitted` counts what the
+// excerpt left out before a turn; it is true when the number is unknown.
+function previewTurns(text) {
+  const turns = []
+  let turn, omitted
+  const close = () => {
+    if (!turn) return
+    const gap = /(?:^|\n)\*… (?:(\d+) )?turns? omitted …\*\s*$/.exec(turn.text)
+    if (gap) { turn.text = turn.text.slice(0, gap.index); omitted = gap[1] ? Number(gap[1]) : true }
+    turn.text = turn.text.trim()
+    if (turn.text) turns.push(turn)
   }
-  return lines
+  for (const line of String(text).split(/\r?\n/)) {
+    const head = /^## (?:\d+ · )?(User|Assistant)(?: · (\d{4}-\d\d-\d\d) (\d\d:\d\d) UTC)?$/.exec(line)
+    if (head) {
+      close()
+      turn = { role: head[1], at: head[2] ? `${head[2]}T${head[3]}:00Z` : "", omitted, text: "" }
+      omitted = undefined
+    } else if (turn) turn.text += `${line}\n`
+  }
+  close()
+  return turns
 }
 
-module.exports = { projectKey, inProject, listProjects, contextTitle, previewLines, providerName, truncate, directoryTail, parseReferenceInput, checkSessions, parseStatus, rowDirectory, visibleSessions, providersOf, ago, referenceQuote, sessionKey, serverSessions, serverContext }
+module.exports = { projectKey, inProject, listProjects, contextTitle, previewTurns, providerName, truncate, directoryTail, parseReferenceInput, checkSessions, parseStatus, rowDirectory, visibleSessions, providersOf, ago, referenceQuote, sessionKey, serverSessions, serverContext }

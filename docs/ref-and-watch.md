@@ -162,20 +162,22 @@ not load plugin GUIs.
 - The picker is an `x-large` dialog (`AddDialog`): a filter field (title,
   directory, provider), **Search messages** / ⌘Enter (Ctrl+Enter elsewhere) for
   full-text search, scope and provider selects (plus a project select outside
-  this-project scope, whose unfiltered entry reads **Any project**), `●` from the client's session
+  this-project scope, whose unfiltered entry reads **Any project**) with the number
+  of conversations on a second line, so the filter field keeps its width, `●` from the client's session
   state, and an eye button per OpenCode row for watch/unwatch. Cross-project
   watching asks for confirmation inside the dialog first. Rows live in a native
   virtual list, so keyboard movement and hover highlight work as in the TUI.
 - Picking a row (Enter in the filter, or a click) switches the dialog to a comment
-  step: a centered column at most 600 wide holding a header (the
+  step: a full-height centered column at most 720 wide holding a header (the
   picked title, then `<provider> · <directory> → this conversation`), a preview, a multiline
   field ("How should the assistant use this conversation? (optional)", the TUI's
   wording), **Attach** and **Back**. In the multiline field Enter inserts a newline,
   so ⌘Enter (Ctrl+Enter elsewhere) attaches and Esc goes back to the list with the
   filter intact. Back clears the comment, and every pick starts with an empty one.
-- The preview is fetched on pick with the same `context` call Attach uses: a loader
-  while it loads, then the first six non-empty lines (each cut short) in a raised
-  box, or a short error line if the fetch fails. Attach reuses that fetch (it waits
+- The preview is fetched on pick with the same `context` call Attach uses. It fills
+  the height between the header and the field, shows the excerpt's turns (at most
+  six lines each) without its metadata header, and opens scrolled to the latest;
+  a loader or a short error line takes its place meanwhile. Attach reuses that fetch (it waits
   for one still loading, and retries after a failure), so a pick costs one call.
 - To skip the comment step, **Shift+Enter** in the filter field quotes the
   highlighted row straight away, and each row has a quote button doing the same.
