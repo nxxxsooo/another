@@ -1,4 +1,4 @@
-.PHONY: build test lint check hooks install clean release
+.PHONY: build test lint check hooks install dev-on dev-off dev-status clean release
 
 BINARY := another
 # Everything this Makefile produces is a development build, so it installs
@@ -36,6 +36,27 @@ install: build
 	@mv -f $(HOME)/.local/bin/.$(DEV_BINARY).new $(HOME)/.local/bin/$(DEV_BINARY)
 	@echo "Installed $(VERSION) -> $(HOME)/.local/bin/$(DEV_BINARY)"
 	@"$(HOME)/.local/bin/$(DEV_BINARY)" aliases install --dev || echo "Development aliases skipped; run another-dev aliases install --dev to retry."
+
+# A trial inside an agent: point its session mentions (/ref, @) at the
+# development build, and back at the release afterwards. The released `another`
+# command itself is never touched.
+TRIAL_AGENT ?= opencode
+
+dev-on: install
+	@"$(HOME)/.local/bin/$(DEV_BINARY)" integrations install $(TRIAL_AGENT) --kind recall
+	@echo "Trial on: $(TRIAL_AGENT) uses $(DEV_BINARY). Restart it, and run 'make dev-off' when done."
+
+dev-off:
+	@v="$$($(BINARY) --version)" || { echo "No released $(BINARY) on PATH"; exit 1; }; \
+	case "$$v" in *+dev*) echo "$(BINARY) on PATH is a development build ($$v)"; exit 1;; esac; \
+	$(BINARY) integrations install $(TRIAL_AGENT) --kind recall && \
+	echo "Trial off: $(TRIAL_AGENT) uses $$v. Restart it."
+
+dev-status:
+	@$(BINARY) --version
+	@"$(HOME)/.local/bin/$(DEV_BINARY)" --version
+	@if "$(HOME)/.local/bin/$(DEV_BINARY)" integrations status $(TRIAL_AGENT) --kind recall | grep -q 'recall  *installed'; \
+	then echo "$(TRIAL_AGENT): development build"; else echo "$(TRIAL_AGENT): not on the current development build"; fi
 
 clean:
 	rm -rf bin/ dist/
