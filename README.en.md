@@ -258,8 +258,9 @@ through it:
 OpenCode's recall integration also installs another's **`/ref` menu**. Press
 `Enter` to open one optional multiline comment/send dialog: Enter sends,
 Shift+Enter inserts a newline, Escape cancels. `Alt+P` cycles providers;
-`Ctrl+A` switches between this project and all projects. `/ref <keywords>`
-searches message text as well as titles; `/ref --all [keywords]` starts widened.
+`Ctrl+A` switches between this project and all projects; across all projects,
+`Alt+O` searches the projects and narrows to one, including its subdirectories.
+`/ref <keywords>` searches message text as well as titles; `/ref --all [keywords]` starts widened.
 The current session is hidden. References in a new
 conversation wait for your first message; existing conversations continue.
 With OpenCode's native slash completion, bare `/ref` first accepts the command;
@@ -280,7 +281,7 @@ terminal; standalone OpenCode servers have separate watch groups and events.
 See [the reference/watch design](docs/ref-and-watch.md) for keys and delivery details.
 
 OpenCode Desktop has `/ref` too: a searchable list with a this-project/all-projects
-scope, a provider filter, `●` for running sessions, and an eye button that
+scope, a provider filter, a project filter across projects, `●` for running sessions, and an eye button that
 watches or unwatches an OpenCode session. Enter in the filter quotes the
 highlighted session; ⌘Enter or **Search messages** runs a full-text search. The
 pick opens a comment step with a short preview (⌘Enter attaches, Esc goes back); Shift+Enter, or a row's quote button, quotes without a comment; the quote lands

@@ -11,6 +11,44 @@ export function scopeDirectory(directory: string, cwd: string, all: boolean) {
   return relative ? directoryTail(paths.isAbsolute(relative) ? directory : relative) : ""
 }
 
+const windowsPath = (path: string) => /^(?:[a-z]:[\\/]|\\\\)/i.test(path)
+const trimPath = (path: string) => path.replace(windowsPath(path) ? /(?<=.)[\\/]+$/ : /(?<=.)\/+$/, "")
+
+// Comparison form of a project directory: Windows paths fold case and separators.
+export function projectKey(directory: string) {
+  const path = trimPath(directory)
+  return windowsPath(directory) ? path.replace(/\\/g, "/").toLowerCase() : path
+}
+
+export function inProject(directory: string, key: string) {
+  const path = projectKey(directory)
+  return path === key || path.startsWith(key.endsWith("/") ? key : `${key}/`)
+}
+
+// Sessions arrive newest first, so projects come out by most recent activity,
+// counting the sessions in directories below them.
+export function listProjects(sessions: readonly { project_path: string }[]) {
+  const paths = new Map<string, string>()
+  for (const s of sessions) if (s.project_path && !paths.has(projectKey(s.project_path))) paths.set(projectKey(s.project_path), trimPath(s.project_path))
+  const counts = new Map<string, number>()
+  for (const s of sessions) {
+    for (let key = projectKey(s.project_path), below = ""; key && key !== below;) {
+      if (paths.has(key)) counts.set(key, (counts.get(key) ?? 0) + 1)
+      const slash = key.lastIndexOf("/")
+      below = key
+      key = slash < 0 ? "" : key.slice(0, slash) || "/"
+    }
+  }
+  const found = [...counts].map(([key, count]) => {
+    const path = paths.get(key)!
+    const slash = windowsPath(path) ? Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) : path.lastIndexOf("/")
+    return { key, count, name: path.slice(slash + 1) || path, parent: path.slice(0, Math.max(0, slash)) }
+  })
+  const names = new Map<string, number>()
+  for (const p of found) names.set(p.name, (names.get(p.name) ?? 0) + 1)
+  return found.map(p => ({ key: p.key, count: p.count, name: names.get(p.name)! > 1 && p.parent ? `${p.name} · ${directoryTail(p.parent)}` : p.name }))
+}
+
 export function sessionOption(session: { id: string; provider: string; title: string }, directory: string, directoryColumn: boolean, busy: boolean, watched: boolean, terminalWidth: number) {
   const footer = pad(`[${providerName(session.provider)}]`, 10) + (directoryColumn ? "  " + pad(directory, 28) : "")
   // The SDK's footer is a separate muted, non-shrinking column. Do not use

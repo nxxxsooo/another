@@ -293,6 +293,10 @@ def check():
 
     choose("Scope", "All projects")
     expect("All projects adds the other directory", ["Invoice export elsewhere"])
+    choose("Project", "elsewhere (1)")
+    expect("project select narrows to one directory", ["Invoice export elsewhere"], absent=["Webhook retry backoff", "Pagination cursor fix"])
+    snap(ROOT / "project.png")
+    choose("Project", "Any project")
     choose("Scope", "second")
     expect("second server lists its conversations", ["Remote cache eviction", "second"], absent=["Webhook retry backoff"])
     click("Remote cache eviction")

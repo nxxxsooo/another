@@ -2,13 +2,15 @@ import { appendFileSync } from "node:fs"
 import type { Context, DialogSelectAction } from "@opencode/plugin/tui/context"
 import { runAnother, type Run } from "./cli.ts"
 import { parseStatus, watchRPC, type WatchStatus } from "./watch.ts"
-import { scopeDirectory, sessionOption } from "./format.ts"
+import { inProject, listProjects, scopeDirectory, sessionOption } from "./format.ts"
 import { contextArgs, listArgs, parseReferenceInput, parseSessions, type Session } from "./ref.ts"
 
 export type CommentPrompt = (options: { sourceTitle: string; destinationTitle: string; provider: string; directory: string; placeholder: string }, signal: AbortSignal) => Promise<string | undefined>
 // Ctrl+P is reserved for the global palette and picker navigation. Alt+P is
 // absent from OpenCode's default bindings and the inspected local overrides.
 export const providerFilterKey = "alt+p"
+// Likewise absent from OpenCode's defaults and from the dialog's input bindings.
+export const projectFilterKey = "alt+o"
 
 export function createSessionsCommand(context: Context, dependencies: { run?: Run; comment: CommentPrompt; profile?: (phase: string, ms: number) => void }) {
   const run = dependencies.run ?? runAnother
@@ -61,13 +63,16 @@ export function createSessionsCommand(context: Context, dependencies: { run?: Ru
       await Promise.all([firstLoad, step("rpc.status", () => rpc.status({}, request)).then(value => { live = parseStatus(value) }).catch(error => {
         notice(`Watch status unavailable: ${error instanceof Error ? error.message : String(error)}`, true)
       })])
-      let all = initial.all, page = 0, provider: string | undefined
+      let all = initial.all, page = 0, provider: string | undefined, project: string | undefined
       while (!disposed) {
         const available = (await load(all)).filter(s => s.provider !== "opencode" || s.id !== supervisor)
         const providers = [...new Set(available.map(s => s.provider))].sort()
         if (provider && !providers.includes(provider)) provider = undefined
-        const sessions = available.filter(s => !provider || s.provider === provider)
-        let action: "scope" | "watch" | "provider" | undefined, highlighted: string | undefined
+        const projects = all ? listProjects(available) : []
+        const chosen = projects.find(p => p.key === project)
+        project = chosen?.key
+        const sessions = available.filter(s => (!provider || s.provider === provider) && (!project || inProject(s.project_path, project)))
+        let action: "scope" | "watch" | "provider" | "project" | undefined, highlighted: string | undefined
         const rows = sessions.slice(page * 100, (page + 1) * 100)
         const directories = rows.map(s => scopeDirectory(s.project_path, cwd, all))
         const directoryColumn = directories.some(Boolean)
@@ -78,8 +83,9 @@ export function createSessionsCommand(context: Context, dependencies: { run?: Ru
         if (sessions.length > (page + 1) * 100) options.push({ title: "More conversations…", value: "more", footer: "" })
         const actions: DialogSelectAction<string>[] = [{ bind: "ctrl+a", title: all ? "This project" : "All projects", selection: "none", onTrigger: () => { profile("action.scope", 0); action = "scope"; context.ui.dialog.clear() } }]
         actions.push({ bind: providerFilterKey, title: `Provider: ${provider ?? "All"}`, selection: "none", onTrigger: () => { profile("action.provider", 0); action = "provider"; context.ui.dialog.clear() } })
+        if (all) actions.push({ bind: projectFilterKey, title: "Project", selection: "none", onTrigger: () => { profile("action.project", 0); action = "project"; context.ui.dialog.clear() } })
         if (live) actions.push({ bind: "ctrl+w", title: "Watch / unwatch", onTrigger: value => { action = "watch"; highlighted = value; context.ui.dialog.clear() } })
-        const selection = context.ui.dialog.select({ title: `Reference / watch · ${all ? "All projects" : "This project"}${provider ? ` · ${provider}` : ""}`, options, actions })
+        const selection = context.ui.dialog.select({ title: `Reference / watch · ${chosen ? `Project: ${chosen.name}` : all ? "All projects" : "This project"}${provider ? ` · ${provider}` : ""}`, options, actions })
         context.ui.dialog.set({ size: "xlarge" })
         profile("picker.visible", performance.now() - started)
         // The dialog API cannot update select rows in place. Prefetch the
@@ -89,6 +95,17 @@ export function createSessionsCommand(context: Context, dependencies: { run?: Ru
         if (disposed) return
         if (action === "scope") { all = !all; page = 0; continue }
         if (action === "provider") { provider = providers[(provider ? providers.indexOf(provider) : -1) + 1]; page = 0; continue }
+        if (action === "project") {
+          const choosing = context.ui.dialog.select({ title: "Filter by project", current: project ?? "*", options: [
+            { title: "All projects", value: "*", footer: String(available.length) },
+            ...projects.map(p => ({ title: p.name, value: p.key, footer: String(p.count) })),
+          ] })
+          context.ui.dialog.set({ size: "large" })
+          const choice = await choosing
+          if (disposed) return
+          if (choice !== undefined) { project = choice === "*" ? undefined : choice; page = 0 }
+          continue
+        }
         if (selected === "more") { page++; continue }
         if (selected === "previous") { page--; continue }
         const source = rows.find(s => `${s.provider}:${s.id}` === (highlighted ?? selected))

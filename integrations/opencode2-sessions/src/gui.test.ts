@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import { test } from "node:test"
+import { inProject, listProjects } from "./format.ts"
 import { directoryTail, providerName, truncate } from "./labels.ts"
 import { checkSessions, parseReferenceInput } from "./ref.ts"
 import { parseStatus } from "./watch.ts"
@@ -620,4 +621,45 @@ test("a server conversation keeps its opening and closing turns", () => {
   assert.deepEqual(turns(paged), [1, 2, 3, 9, 10, 11, 12])
   assert.match(paged, /… turns omitted/)
   assert.match(lib.serverContext(nas, "NAS", undefined, [{ ...said(1), text: "x".repeat(2010) }]), /10 more characters/)
+})
+
+test("the project select narrows all-projects lists and resets with scope and reload", async () => {
+  const rows = [
+    session("r", "opencode", "Root", "/a/foo"), session("n", "pi", "Nested", "/a/foo/pkg"),
+    session("s", "pi", "Sibling", "/a/foobar"), session("l", "codex", "Loose"),
+  ]
+  const h = host({ handlers: handlers({ "another.sessions.ref/list": ({ query }: any) => ok({ sessions: query ? rows.slice(2) : rows }) }) })
+  const select = (label: string) => [...walk(h.render())].find(n => n.t === "select" && n.a.label === label)
+  h.command.run("")
+  await settle()
+  assert.equal(select("Project"), undefined)
+  select("Scope")!.a.onChange({ value: "all" })
+  await settle()
+  assert.deepEqual(select("Project")!.a.options.map((o: any) => o.label), ["Any project", "foo (2)", "pkg (1)", "foobar (1)"])
+  select("Project")!.a.onChange({ value: "/a/foo" })
+  assert.deepEqual(rowTitles(h.render()), ["Root", "Nested"])
+  select("Provider")!.a.onChange({ value: "pi" })
+  assert.deepEqual(rowTitles(h.render()), ["Nested"])
+  h.editor.SetText("root")
+  assert.deepEqual(rowTitles(h.render()), [])
+  h.editor.SetText("")
+  select("Provider")!.a.onChange({ value: "all" })
+  select("Scope")!.a.onChange({ value: "project" })
+  await settle()
+  select("Scope")!.a.onChange({ value: "all" })
+  await settle()
+  assert.equal(select("Project")!.a.value, "")
+  select("Project")!.a.onChange({ value: "/a/foo" })
+  h.editor.SetText("words")
+  const field = [...walk(h.render())].find(n => n.t === "field")!
+  field.a.onSubmit({ mod: true })
+  await settle()
+  assert.equal(select("Project")!.a.value, "")
+  assert.deepEqual(rowTitles(h.render()), ["Sibling", "Loose"])
+})
+
+test("the GUI project helpers agree with the TUI's", () => {
+  const rows = ["/w/one/app/pkg", "/w/two/app", "", "/w/one/app", "/w/two/app/", "C:\\Work\\A\\App", "c:/work/a/app", "/"].map(project_path => ({ project_path }))
+  assert.deepEqual(lib.listProjects(rows), listProjects(rows))
+  for (const { project_path } of rows) for (const { key } of listProjects(rows)) assert.equal(lib.inProject(project_path, key), inProject(project_path, key))
 })

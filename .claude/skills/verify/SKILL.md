@@ -29,6 +29,7 @@ A working build prints `PASS` for every step and ends with `OK`. A broken one st
 | second server connected | added through Settings → Server |
 | `/ref` opens | this project's OpenCode and Claude sessions; not the current one, not other projects |
 | All projects, second server | the scope select adds other directories; lists the other server's sessions under its name, with nothing installed there |
+| project select | under All projects, one project leaves only its directory's sessions |
 | comment step | names target and source; previews the excerpt's first lines |
 | `/ref <words>` | only sessions whose messages match |
 | eye button | toggles Watch / Stop watching |

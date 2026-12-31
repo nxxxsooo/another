@@ -29,14 +29,31 @@ evidence belong to the release receipt rather than this design contract.
 | Enter on a row | Open the reference's multiline comment/send dialog |
 | Ctrl+A | Switch the same query between this project / all projects; reuse cached results, reset page |
 | Alt+P | Cycle All → each provider present in the results → All; reset page |
+| Alt+O | All projects only: search the project list and narrow to one; reset page |
 | Ctrl+W | Watch/unwatch the highlighted OpenCode session |
-| Escape | Cancel the picker or comment dialog without sending |
+| Escape | Cancel the picker or comment dialog without sending; in the project list, return to the picker unchanged |
 
 Provider cycling uses **Alt+P**, not Ctrl+P: OpenCode reserves Ctrl+P for the
 global palette and dialog navigation. Alt+P was absent from the inspected V2
 default key definitions and local overrides. If a provider disappears after
 changing scope/results, the filter resets to All. Provider filtering never
 removes the provider tag from a row.
+
+## Project filter
+
+Across all projects (and, in Desktop, on another server) the list can be narrowed
+to one project, on top of the provider, server and text filters. Projects come
+from the loaded sessions' `project_path`, with no extra CLI call, ordered by most
+recent activity and shown with a session count. Equal directory names add their
+parent's tail. A project includes sessions in directories below it, matched on
+path boundaries; Windows paths ignore case and separator style. Sessions without
+a path appear only under All projects. Changing scope clears the choice, as does
+a reload that no longer contains it.
+
+In the TUI, Alt+O opens the searchable list with All projects first, and the
+choice shows in the picker title as `Project: <name>`. Alt+O is absent from the
+key definitions built into OpenCode 2.7.0, including the input bindings a dialog's
+search field uses.
 
 `●` means OpenCode's own cached session status is currently running. `盯` marks
 members watched by the captured supervisor. An idle session can still be watched.
@@ -144,7 +161,8 @@ not load plugin GUIs.
   message. Watching reuses `another.sessions.watch`.
 - The picker is an `x-large` dialog (`AddDialog`): a filter field (title,
   directory, provider), **Search messages** / ⌘Enter (Ctrl+Enter elsewhere) for
-  full-text search, scope and provider selects, `●` from the client's session
+  full-text search, scope and provider selects (plus a project select outside
+  this-project scope, whose unfiltered entry reads **Any project**), `●` from the client's session
   state, and an eye button per OpenCode row for watch/unwatch. Cross-project
   watching asks for confirmation inside the dialog first. Rows live in a native
   virtual list, so keyboard movement and hover highlight work as in the TUI.

@@ -25,12 +25,12 @@ module.exports = plugin.defineWindow((ctx) => {
 
   let rev = 0
   let st = fresh()
-  let listed = { key: "", visible: [], providers: [] }
+  let listed = { key: "", visible: [], providers: [], projects: [] }
 
   function fresh(session, initial) {
     return {
       open: false, session, directory: session?.directory ?? "", serverId: session?.serverId,
-      all: initial?.all ?? false, server: "", query: initial?.query ?? "", provider: "all",
+      all: initial?.all ?? false, server: "", query: initial?.query ?? "", provider: "all", project: "",
       sessions: [], loading: true, failure: undefined, listRev: 0,
       highlight: 0, scrollTo: 0, live: undefined, working: undefined, confirm: undefined, picked: undefined, preview: undefined, generation: 0,
     }
@@ -102,6 +102,7 @@ module.exports = plugin.defineWindow((ctx) => {
       if (mine !== st.generation) return
       st.sessions = list; st.listRev++; st.highlight = 0; st.scrollTo = 0; st.loading = false
       if (st.provider !== "all" && !lib.providersOf(list, st.session.id).includes(st.provider)) st.provider = "all"
+      if (st.project && !projectsOf(list).some((p) => p.key === st.project)) st.project = ""
       touch()
     }, (error) => {
       if (mine !== st.generation) return
@@ -109,15 +110,18 @@ module.exports = plugin.defineWindow((ctx) => {
     })
   }
 
+  const projectsOf = (list) => lib.listProjects(lib.visibleSessions(list, { supervisor: st.session.id, filter: "" }))
+
   function derive() {
     const text = filter.Text()
-    const key = `${st.listRev}|${text}|${st.provider}`
+    const key = `${st.listRev}|${text}|${st.provider}|${st.project}`
     if (listed.key !== key) {
       const supervisor = st.session.id
       listed = {
         key,
         providers: lib.providersOf(st.sessions, supervisor),
-        visible: lib.visibleSessions(st.sessions, { supervisor, provider: st.provider === "all" ? undefined : st.provider, filter: text }),
+        projects: projectsOf(st.sessions),
+        visible: lib.visibleSessions(st.sessions, { supervisor, provider: st.provider === "all" ? undefined : st.provider, project: st.project, filter: text }),
       }
     }
     return listed
@@ -250,7 +254,7 @@ module.exports = plugin.defineWindow((ctx) => {
     st.open = true
     // Both are reused only while the picker is open, so titles are current.
     cache.clear()
-    listed = { key: "", visible: [], providers: [] }
+    listed = { key: "", visible: [], providers: [], projects: [] }
     filter.SetText("")
     Dialog.Open(DIALOG)
     refresh()
@@ -357,10 +361,10 @@ module.exports = plugin.defineWindow((ctx) => {
 
   function body() {
     if (st.picked) return commentBody()
-    const { visible, providers } = derive()
+    const { visible, providers, projects } = derive()
     const shown = visible.slice(0, LIMIT)
     const text = filter.Text()
-    const bar = ui.row({ gap: 8, align: "center" }, [
+    const controls = [
       ui.field({
         editor: filter, placeholder: "Filter by title, directory or provider", size: "large", icon: "magnifying-glass",
         clearable: text.length > 0, grow: 1, keys: ["ArrowUp", "ArrowDown"], label: "Filter conversations",
@@ -368,7 +372,7 @@ module.exports = plugin.defineWindow((ctx) => {
       }),
       ui.button({ text: "Search messages", icon: "magnifying-glass", disabled: !text.trim() || !!st.server, onPress: searchMessages }),
       ui.select({
-        w: 130, label: "Scope", value: st.server ? `server:${st.server}` : st.all ? "all" : "project",
+        key: "scope", w: 130, label: "Scope", value: st.server ? `server:${st.server}` : st.all ? "all" : "project",
         options: [
           { value: "project", label: "This project" }, { value: "all", label: "All projects" },
           ...otherServers().map((s) => ({ value: `server:${s.key}`, label: s.name || s.key })),
@@ -376,17 +380,23 @@ module.exports = plugin.defineWindow((ctx) => {
         onChange: (event) => {
           st.server = event.value.startsWith("server:") ? event.value.slice("server:".length) : ""
           st.all = event.value === "all"
+          st.project = ""
           if (st.server) st.query = ""
           refresh()
         },
       }),
       ui.select({
-        w: 140, label: "Provider", value: st.provider,
+        key: "provider", w: 140, label: "Provider", value: st.provider,
         options: [{ value: "all", label: "All providers" }, ...providers.map((p) => ({ value: p, label: lib.providerName(p) }))],
         onChange: (event) => { st.provider = event.value; st.highlight = 0; st.scrollTo = 0; touch() },
       }),
-    ])
-    const rows = [bar]
+    ]
+    if (st.all || st.server) controls.push(ui.select({
+      key: "project", w: 150, label: "Project", value: st.project,
+      options: [{ value: "", label: "Any project" }, ...projects.map((p) => ({ value: p.key, label: `${p.name} (${p.count})` }))],
+      onChange: (event) => { st.project = event.value; st.highlight = 0; st.scrollTo = 0; touch() },
+    }))
+    const rows = [ui.row({ gap: 8, align: "center" }, controls)]
     if (st.query) rows.push(ui.row({ gap: 6, align: "center" }, [
       ui.text(`Messages matching “${st.query}”`, { size: 12, color: "text-weak" }),
       ui.iconButton({ icon: "close-small", size: "small", label: "Clear message search", onPress: () => { st.query = ""; refresh() } }),

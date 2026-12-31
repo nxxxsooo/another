@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import type { Context } from "@opencode/plugin/tui/context"
-import { createSessionsCommand, providerFilterKey, setupSessions } from "./command.ts"
+import { createSessionsCommand, projectFilterKey, providerFilterKey, setupSessions } from "./command.ts"
 import { parseReferenceInput } from "./ref.ts"
 import { parseStatus, watchCard } from "./watch.ts"
 
@@ -224,4 +224,87 @@ test("provider and cached scope toggles never respawn or repeat native status; e
   assert.equal(f.statusCalls(), 2) // One snapshot per open, not per dialog re-render.
   assert.ok(calls.every(args => args.includes("--cached") && args.includes("--no-wait")))
   command.dispose()
+})
+
+function projectFixture() {
+  const f = fixture()
+  const row = (id: string, provider: string, project_path: string, day: number) => ({ id, provider, title: id, project_path, updated_at: `2026-11-${day}T00:00:00Z` })
+  f.rows.splice(0, 1,
+    row("root", "opencode", "/a/foo", 14), row("nested", "pi", "/a/foo/pkg", 13), row("sibling", "pi", "/a/foobar", 12), row("loose", "codex", "", 11))
+  f.dependencies.run = async args => JSON.stringify(args.includes("--all") ? f.rows : f.rows.slice(0, 1))
+  const act = (menu: any, bind: string) => menu.actions.find((a: any) => a.bind === bind).onTrigger()
+  const ids = (menu: any) => menu.options.map((o: any) => o.value.split(":")[1])
+  return { ...f, act, ids }
+}
+
+test("project filter lists projects, includes nested directories and combines with the provider filter", async () => {
+  const f = projectFixture()
+  const seen: any[] = []
+  f.select(menu => {
+    seen.push(menu)
+    if (f.menus.length === 1) return f.act(menu, projectFilterKey)
+    if (f.menus.length === 2) return "/a/foo"
+    if (f.menus.length === 3) return f.act(menu, providerFilterKey)
+    if (f.menus.length === 4) return f.act(menu, providerFilterKey)
+    return undefined
+  })
+  await createSessionsCommand(f.context, f.dependencies).open("--all")
+  assert.deepEqual(seen[1].options.map((o: any) => [o.title, o.footer]), [["All projects", "4"], ["foo", "2"], ["pkg", "1"], ["foobar", "1"]])
+  assert.equal(seen[2].title, "Reference / watch · Project: foo")
+  assert.deepEqual(f.ids(seen[2]), ["root", "nested"])
+  assert.equal(seen[3].title, "Reference / watch · Project: foo · codex")
+  assert.equal(seen[4].title, "Reference / watch · Project: foo · opencode")
+  assert.deepEqual(f.ids(seen[4]), ["root"])
+})
+
+test("Escape in the project list keeps the picker's filters, and All projects clears the choice", async () => {
+  const f = projectFixture()
+  const titles: string[] = []
+  const picks = [undefined, "/a/foobar", undefined, "*"]
+  f.select(menu => {
+    if (menu.title === "Filter by project") return picks.shift()
+    titles.push(`${menu.title} ${f.ids(menu).join()}`)
+    if (titles.length <= 4) return f.act(menu, projectFilterKey)
+    return undefined
+  })
+  await createSessionsCommand(f.context, f.dependencies).open("--all")
+  assert.deepEqual(titles, [
+    "Reference / watch · All projects root,nested,sibling,loose",
+    "Reference / watch · All projects root,nested,sibling,loose",
+    "Reference / watch · Project: foobar sibling",
+    "Reference / watch · Project: foobar sibling",
+    "Reference / watch · All projects root,nested,sibling,loose",
+  ])
+  assert.equal(f.prompts.length, 0)
+})
+
+test("project filter is offered only in all projects and resets on scope change", async () => {
+  const f = projectFixture()
+  const titles: string[] = []
+  f.select(menu => {
+    if (menu.title === "Filter by project") return "/a/foobar"
+    titles.push(menu.title)
+    assert.equal(menu.actions.some((a: any) => a.bind === projectFilterKey), menu.title !== "Reference / watch · This project")
+    if (titles.length === 1) return f.act(menu, projectFilterKey)
+    if (titles.length <= 3) return f.act(menu, "ctrl+a")
+    return undefined
+  })
+  await createSessionsCommand(f.context, f.dependencies).open("--all")
+  assert.deepEqual(titles.slice(1), ["Reference / watch · Project: foobar", "Reference / watch · This project", "Reference / watch · All projects"])
+})
+
+test("a reload without the chosen project resets to all projects", async t => {
+  const f = projectFixture()
+  let now = 0
+  t.mock.method(Date, "now", () => now)
+  const titles: string[] = []
+  f.select(menu => {
+    if (menu.title === "Filter by project") return "/a/foobar"
+    titles.push(menu.title)
+    if (titles.length === 1) return f.act(menu, projectFilterKey)
+    if (titles.length === 2) { f.rows.splice(2, 1); now = 60_000; return f.act(menu, providerFilterKey) }
+    return undefined
+  })
+  await createSessionsCommand(f.context, f.dependencies).open("--all")
+  assert.equal(titles[2], "Reference / watch · All projects · codex")
 })
