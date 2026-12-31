@@ -144,15 +144,20 @@ release:
 
     ## Compatibility
 
-    - **Automatic titles are checked again when you return to a session.** The
-      first turn after at least an hour of silence now asks the title model
-      whether the title still fits, alongside the existing checks on a later
-      day and after three more user turns. That is a few more title requests;
-      titles you set by hand are still never changed.
-    - **OpenCode title plugin:** refresh it after upgrading with
-      `another integrations install opencode --kind title`, then restart
-      OpenCode. Other agents' title hooks call the another binary and need no
-      reinstall.
+    - **Session lists and searches show current titles.** Every list and search,
+      including OpenCode `/ref` and `@` mentions, reconciles the stores of the
+      agents on this machine before answering, so renamed, new, moved and
+      deleted sessions show as their agent has them now. `/ref` rereads on each
+      open, and `another mcp` announces renames within about 30 seconds. Doubao,
+      which is remote, is still refreshed by age.
+    - **The content index is rebuilt once.** OpenCode sessions now have their
+      own fingerprints, so an unrelated OpenCode write no longer discards their
+      indexed text. The first content index after upgrading took about 12
+      seconds for 1,700 sessions.
+    - **Refresh OpenCode recall:** after upgrading, run
+      `another integrations install opencode --kind recall` and restart OpenCode.
+    - **Quit any older `another` that is still running.** It clears the OpenCode
+      text index.
 
     Coverage gaps are documented per platform: see
     [Linux verification](https://github.com/nxxxsooo/another/blob/main/docs/linux-support.md)

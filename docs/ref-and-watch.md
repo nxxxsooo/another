@@ -44,8 +44,8 @@ members watched by the captured supervisor. An idle session can still be watched
 ## One reference send step
 
 Selecting a source calls the installing executable's `another context <id>
---provider <provider> --cached`; all-project selection adds `--all`. Only index
-resolution is cached: the selected conversation text is still read natively.
+--provider <provider> --cached`; all-project selection adds `--all`. The selected
+conversation text is always read natively.
 The excerpt carries
 the first 3 and last 6 eligible dialogue turns, at most 2,000 runes per turn and
 24,000 total. Notification-only harness user messages do not occupy recall slots;
@@ -215,7 +215,31 @@ not load plugin GUIs.
 
 ## Acceptance and verified evidence
 
+### Current titles (2026-12-31)
+
+The index is a cache, never the authority on a title. Every read, `--cached`
+included, first reconciles the agents whose sessions are on this machine, so a
+renamed, new, moved or deleted session shows as its agent shows it now.
+`--cached` skips only what can be slow: remote discovery (Doubao) and content
+indexing. It gives local agents two seconds and answers from the rows it has
+if they need longer.
+
+Two properties keep that affordable. Each OpenCode V2 session has its own
+fingerprint; the earlier whole-database stamp made every session look edited
+after any write, which reread them all and discarded their indexed text. And a
+refresh that finds nothing new does not take the index's write lock.
+
+The picker reuses results only while it is open. `another mcp` resyncs on every
+list request, and announces renamed, new and removed sessions within about 30
+seconds; the MCP servers on a machine share that scan. A reference already
+attached keeps the title it was attached with.
+
+On a store of about 2,100 OpenCode sessions (3.6 GB), listing all projects across
+nine agents took 0.17 s, against 0.02 s without the refresh.
+
 ### Interactive latency (2026-11-12)
+
+Superseded where it says the picker never refreshes metadata; see above.
 
 The picker never refreshes metadata or builds pending full-text content on its
 critical path. The dialog API cannot replace select rows in place, so it accepts
@@ -223,8 +247,8 @@ the cached index. Ordinary CLI reads retain automatic refresh, `--refresh` force
 it, and `another index` remains the explicit update path. Cached full-text search
 can only match content already indexed.
 
-Each TUI keeps up to 32 query/scope result promises for 30 seconds, including
-in-flight searches. Provider cycling and pagination filter those arrays locally;
+While open, the picker keeps up to 32 query/scope result promises for 30 seconds,
+including in-flight searches. Provider cycling and pagination filter those arrays locally;
 the opposite scope is prefetched after the picker opens. Ctrl+A reuses it rather
 than spawning another process. No CLI searches run on each picker keystroke.
 The first-user-message check is deferred to sending, where it is needed for

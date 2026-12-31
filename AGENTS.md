@@ -6,6 +6,8 @@ Before adding a feature or changing behavior, read `docs/product.md` § Position
 
 - When Mingjian asks for “dev test” or “test first”, deliver the current changes through `adev` (`another-dev`), not only `./bin/another`. After the relevant automated checks pass, run `make install` to update the development installation.
 - Verify that `another-dev` resolves to the installed development binary, its `--version` carries `+dev`, and it matches the build just tested. Confirm that `adev` points to `another-dev`; if interactive-shell verification is blocked, report that gap rather than claiming the shortcut was tested.
+- A change that runs inside an agent (`/ref`, `@` mentions) is tested there: `make dev-on` installs the build and points OpenCode at it, `make dev-status` shows which build is in use, `make dev-off` returns to the release. `TRIAL_AGENT=<agent>` picks another agent. Title hooks always call the released `another`, so these targets do not switch them.
+- A trial is temporary. `another` stays the released build for daily use; end every trial with `make dev-off`, after the local upgrade when the change was accepted, or at once when it was rejected.
 - Keep the released `another` and its `a` shortcut untouched while testing. Development testing alone does not authorize a tag, release, publication, or consumer upgrade; Mingjian's acceptance of the tested build does, through `mj-ship`.
 
 ## Cross-Platform and CI Contract
@@ -28,7 +30,7 @@ For every release, update and verify the full release-surface matrix:
 2. **GitHub README** — keep `README.md` and `README.en.md` aligned with current behavior, installation, update, compatibility, and user-visible changes.
 3. **GitHub Release** — create the version tag on the verified commit, publish release notes, wait for release automation, and verify downloadable artifacts and checksums.
 4. **Homebrew** — verify the generated Cask update in the public `nxxxsooo/homebrew-tap`, then test the real consumer upgrade path.
-5. **Local installation** — update Mingjian's installed `another` through its real installation source and verify both `which another` and `another --version`; a successful remote release does not imply the local binary changed.
+5. **Local installation** — update Mingjian's installed `another` through its real installation source and run `make dev-off`, then verify `which another`, `another --version`, and `make dev-status`; a successful remote release does not imply the local binary changed.
 6. **Project website** — the site is live at `https://mjshao.fun/another` (landing page `mjshao-portfolio/public/another/index.html`, case page `src/app/work/projects/another.mdx`, release post `src/app/blog/posts/another-migrate-coding-agent-sessions.mdx`). Update all three for every release, including the version string, then verify each through the deployed URL. The same site owns the documented install URLs: `mjshao-portfolio/next.config.mjs` redirects `https://mjshao.fun/another/install.sh` and its `install.ps1` sibling to the raw scripts on GitHub, and the READMEs and release header point there. Both redirects must keep resolving; `another update` deliberately fetches the raw GitHub URLs so self-update never depends on the site.
 
 Writing about the project is not a release surface. A launch post, a WeChat article, or any other promotion is its own piece of work, published when there is something worth telling people about; a release does not owe one, and no draft is required to call a release complete.

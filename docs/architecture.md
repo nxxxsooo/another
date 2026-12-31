@@ -20,7 +20,7 @@
 | `internal/titlemark` | The last title another wrote per session, under `~/.config/another/title-marks/`, which is how `rename --if-stale` tells another's titles from a person's. |
 | `internal/integrations` | Adapters another installs into other agents: the OpenCode V2 title plugin, the Pi title extension, the Antigravity, Qwen Code, and Grok Build title hooks, and the recall adapters that register `another mcp` (plus the `another` skill for OpenCode) for @ mentions, behind one shared install, compare, and remove path. |
 | `internal/recall` | Renders a session as Markdown another agent can read: the bounded excerpt `another context` and MCP reads return, and the full transcript `export --format markdown` writes. |
-| `internal/mcpserver` | `another mcp`: the read-only stdio MCP server that lists the current project's sessions as resources for @ mentions and refuses anything outside that scope. |
+| `internal/mcpserver` | `another mcp`: the read-only stdio MCP server that lists the current project's sessions as resources for @ mentions and refuses anything outside that scope. It resyncs on every list request and announces renamed, new and removed sessions. |
 | `internal/config` | Settings file, paths, atomic writes, permissions. |
 | `internal/i18n` | English and Chinese strings for the TUI. |
 | `internal/util` | Paths, project scope and nested-repo detection, JSONL scanning, title picking, display helpers. |
@@ -31,7 +31,7 @@
 
 1. **Discover.** Each enabled provider scans its own storage and returns lightweight `Summary` records: ID, title, timestamps, message count, project directory, storage path, source fingerprint. Discovery honors the index's skip callbacks so unchanged files are never re-read.
 2. **Index.** `index.UpdateIncremental` reconciles those summaries into the SQLite store: `session_sources` holds every physical representation, `sessions` the canonical row per `(provider, id)`, and `source_files` the per-file fingerprint. A session belongs to the directory it started in.
-3. **Search.** Changed sessions are loaded once and their normalized user and assistant text goes into `session_fts`. Search and list read the index only; nothing scans live.
+3. **Search.** Changed sessions are loaded once and their normalized user and assistant text goes into `session_fts`. Search and list answer from the index, after `index.RefreshLocal` has reconciled it with every agent on this machine; only agents that need the network are refreshed by age.
 4. **Load.** When a person picks a session, the provider parses the full `Conversation` from its native file or database.
 5. **Write.** For a migration, the engine projects the conversation by context mode, embeds a `MigrationMeta` marker, and the target provider serializes it atomically in its own format.
 6. **Verify.** The engine reloads exactly what it wrote and compares `ContentDigest`. On mismatch it calls the provider's `CleanupWrite` to remove that artifact and reports failure. The source is never modified.

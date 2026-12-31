@@ -207,7 +207,7 @@ test("empty full-text results are valid and keep the scope/filter actions", asyn
   assert.equal(f.notices.length, 0)
 })
 
-test("provider and cached scope toggles never respawn or repeat native status; repeated searches reuse in-flight/results", async () => {
+test("provider and cached scope toggles never respawn or repeat native status; each open rereads", async () => {
   const f = fixture()
   f.select(menu => {
     const actions = [providerFilterKey, "ctrl+a", "ctrl+a", providerFilterKey]
@@ -217,9 +217,10 @@ test("provider and cached scope toggles never respawn or repeat native status; r
   })
   const command = createSessionsCommand(f.context, f.dependencies)
   await command.open("webhook")
+  assert.equal(f.calls.filter(args => args[0] === "search").length, 2) // One per scope, however often it toggles.
   await command.open("webhook")
   const calls = f.calls.filter(args => args[0] === "search")
-  assert.equal(calls.length, 2)
+  assert.equal(calls.length, 4)
   assert.equal(f.statusCalls(), 2) // One snapshot per open, not per dialog re-render.
   assert.ok(calls.every(args => args.includes("--cached") && args.includes("--no-wait")))
   command.dispose()
