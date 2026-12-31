@@ -173,9 +173,9 @@ func TestV2ArchiveCapabilityAndArchivedSessionLookup(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "opencode.db")
 	if err := createStore(path, `
 CREATE TABLE session_v2 (id TEXT, directory TEXT, title TEXT, parent_id TEXT, time_created INTEGER, time_updated INTEGER, time_archived INTEGER);
-CREATE TABLE session_message (session_id TEXT, seq INTEGER, type TEXT, time_created INTEGER, data TEXT);
+CREATE TABLE session_message (session_id TEXT, seq INTEGER, id TEXT, type TEXT, time_created INTEGER, data TEXT);
 INSERT INTO session_v2 VALUES ('ses_archived','','Archived V2 session',NULL,1000,2000,3000);
-INSERT INTO session_message VALUES ('ses_archived',0,'user',1000,'{"text":"message"}');`); err != nil {
+INSERT INTO session_message VALUES ('ses_archived',0,'m1','user',1000,'{"text":"message"}');`); err != nil {
 		t.Fatal(err)
 	}
 	command, err := os.Executable()

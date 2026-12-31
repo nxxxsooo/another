@@ -223,6 +223,36 @@ func textFromMessage(data string) string {
 	return strings.Join(parts, "\n")
 }
 
+// textParts reads the message text OpenCode keeps outside session_message.
+// Since late November 2026 an assistant message is stored with an empty content
+// list, and its blocks are rows of session_part.
+func textParts(ctx context.Context, db *sql.DB, sessionID string) (map[string]string, error) {
+	if !sqliteTableExists(db, "session_part") {
+		return nil, nil
+	}
+	rows, err := db.QueryContext(ctx, `SELECT message_id, data FROM session_part WHERE session_id = ? AND type = 'text' ORDER BY message_id, ordinal`, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string]string{}
+	for rows.Next() {
+		var id, data string
+		if err := rows.Scan(&id, &data); err != nil {
+			return nil, err
+		}
+		text := textFromMessage(data)
+		if text == "" {
+			continue
+		}
+		if out[id] != "" {
+			text = out[id] + "\n" + text
+		}
+		out[id] = text
+	}
+	return out, rows.Err()
+}
+
 func (p *Provider) firstUserTitle(db *sql.DB, sessionID string) string {
 	rows, err := db.Query(`SELECT data FROM session_message WHERE session_id = ? AND type = 'user' ORDER BY seq LIMIT 20`, sessionID)
 	if err != nil {
@@ -279,15 +309,19 @@ func (p *Provider) Load(ctx context.Context, ref provider.SessionRef) (*model.Co
 		CreatedAt: time.UnixMilli(row.created), UpdatedAt: time.UnixMilli(updated),
 		StoragePath: p.dbPath + "#" + ref.ID, Migration: p.migration(db, ref.ID),
 	}
-	rows, err := db.QueryContext(ctx, `SELECT type, time_created, data FROM session_message WHERE session_id = ? ORDER BY seq`, ref.ID)
+	parts, err := textParts(ctx, db, ref.ID)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := db.QueryContext(ctx, `SELECT id, type, time_created, data FROM session_message WHERE session_id = ? ORDER BY seq`, ref.ID)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
-		var typ, data string
+		var id, typ, data string
 		var created int64
-		if err := rows.Scan(&typ, &created, &data); err != nil {
+		if err := rows.Scan(&id, &typ, &created, &data); err != nil {
 			return nil, err
 		}
 		var role model.Role
@@ -300,6 +334,9 @@ func (p *Provider) Load(ctx context.Context, ref provider.SessionRef) (*model.Co
 			continue
 		}
 		text := textFromMessage(data)
+		if text == "" {
+			text = parts[id]
+		}
 		if text == "" {
 			continue
 		}

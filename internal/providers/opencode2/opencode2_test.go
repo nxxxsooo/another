@@ -96,6 +96,49 @@ func TestDiscoverAndLoadV2Schema(t *testing.T) {
 	}
 }
 
+// OpenCode moved assistant blocks out of the message row and into session_part,
+// leaving an empty content list behind.
+func TestLoadReadsAssistantTextFromSessionParts(t *testing.T) {
+	path := fixtureDB(t)
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	for _, q := range []string{
+		`CREATE TABLE session_part (
+			message_id TEXT NOT NULL, session_id TEXT NOT NULL, ordinal INTEGER NOT NULL, type TEXT NOT NULL,
+			call_id TEXT, time_created INTEGER NOT NULL, time_updated INTEGER NOT NULL, data TEXT NOT NULL,
+			PRIMARY KEY (message_id, ordinal))`,
+		`INSERT INTO session_message VALUES
+			('msg_parts','ses_fixture','assistant',6,1400,1500,'{"time":{"created":1400,"completed":1500},"content":[]}'),
+			('msg_tools','ses_fixture','assistant',7,1600,1700,'{"time":{"created":1600,"completed":1700},"content":[]}')`,
+		`INSERT INTO session_part VALUES
+			('msg_parts','ses_fixture',3,'text',NULL,1400,1400,'{"type":"text","text":"second"}'),
+			('msg_parts','ses_fixture',0,'reasoning',NULL,1400,1400,'{"type":"reasoning","text":"private"}'),
+			('msg_parts','ses_fixture',1,'text',NULL,1400,1400,'{"type":"text","text":"first"}'),
+			('msg_parts','ses_fixture',2,'tool','call',1400,1400,'{"type":"tool","name":"shell"}'),
+			('msg_tools','ses_fixture',0,'tool','call',1600,1600,'{"type":"tool","name":"shell"}'),
+			('msg_other','ses_other',0,'text',NULL,1400,1400,'{"type":"text","text":"elsewhere"}')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	conv, err := opencode2.NewAt(path, "").Load(context.Background(), provider.SessionRef{ID: "ses_fixture"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, message := range conv.Messages {
+		got = append(got, string(message.Role)+": "+message.Content)
+	}
+	want := []string{"user: question", "assistant: answer", "assistant: first\nsecond"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("messages = %q, want %q", got, want)
+	}
+}
+
 func TestDiscoverHidesArchivedV2Sessions(t *testing.T) {
 	path := fixtureDB(t)
 	db := addArchiveColumn(t, path)

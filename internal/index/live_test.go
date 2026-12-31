@@ -24,9 +24,9 @@ func openCodeFixture(t *testing.T) (*sql.DB, *registry.Registry, *Store) {
 	t.Cleanup(func() { _ = db.Close() })
 	if _, err := db.Exec(`
 CREATE TABLE session_v2 (id TEXT PRIMARY KEY, directory TEXT, title TEXT, parent_id TEXT, metadata TEXT, time_created INTEGER, time_updated INTEGER);
-CREATE TABLE session_message (session_id TEXT, seq INTEGER, type TEXT, time_created INTEGER, time_updated INTEGER, data TEXT);
+CREATE TABLE session_message (id TEXT, session_id TEXT, seq INTEGER, type TEXT, time_created INTEGER, time_updated INTEGER, data TEXT);
 INSERT INTO session_v2 VALUES ('ses_a', ?, 'Alpha', NULL, NULL, 1000, 2000), ('ses_b', ?, 'Beta', NULL, NULL, 1000, 2000);
-INSERT INTO session_message VALUES ('ses_a', 0, 'user', 1000, 1000, '{"text":"walrus"}'), ('ses_b', 0, 'user', 1000, 1000, '{"text":"penguin"}');`, dir, dir); err != nil {
+INSERT INTO session_message VALUES ('m_a', 'ses_a', 0, 'user', 1000, 1000, '{"text":"walrus"}'), ('m_b', 'ses_b', 0, 'user', 1000, 1000, '{"text":"penguin"}');`, dir, dir); err != nil {
 		t.Fatal(err)
 	}
 	store, err := Open(filepath.Join(dir, "index.db"))

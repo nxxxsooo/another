@@ -228,7 +228,10 @@ FROM sessions`); err != nil {
 	if _, err = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_migration_dedup_origin ON migration_dedup(provider, origin_id, origin_source)`); err != nil {
 		return err
 	}
-	return s.unifyOpenCodeProviderIDs()
+	if err := s.unifyOpenCodeProviderIDs(); err != nil {
+		return err
+	}
+	return s.requeueOpenCodeContent()
 }
 
 // unifyOpenCodeProviderIDs upgrades another's private index only. Agent-owned
@@ -255,6 +258,27 @@ func (s *Store) unifyOpenCodeProviderIDs() error {
 		return err
 	}
 	if _, err := tx.Exec(`UPDATE migration_dedup SET origin_source = 'opencode' WHERE origin_source = 'opencode2'`); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// openCodePartsSchemaKey records that OpenCode content has been queued for
+// reindexing since another learned to read session_part. Those sessions did not
+// change, so search would otherwise keep the text it stored without any
+// assistant replies.
+const openCodePartsSchemaKey = "opencode_parts_schema_v1"
+
+func (s *Store) requeueOpenCodeContent() error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(`DELETE FROM content_index WHERE provider = 'opencode' AND NOT EXISTS (SELECT 1 FROM meta WHERE key = ?)`, openCodePartsSchemaKey); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`INSERT OR IGNORE INTO meta(key, value) VALUES (?, 'done')`, openCodePartsSchemaKey); err != nil {
 		return err
 	}
 	return tx.Commit()
