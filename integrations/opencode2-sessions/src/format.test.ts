@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { commentHeader, commentLayout, commentLineCount, scopeDirectory, sessionOption } from "./format.ts"
+import { commentHeader, commentLayout, commentLineCount, inProject, listProjects, projectKey, scopeDirectory, sessionOption } from "./format.ts"
 import { directoryTail, providerName, textWidth, truncate } from "./labels.ts"
 
 test("directory tails retain three segments, handle native Windows separators, and cap CJK cells", () => {
@@ -42,16 +42,16 @@ test("provider footer columns and marker slots are fixed-width and never appende
   assert.equal(providerName("claude-code"), "Claude")
 })
 
-test("comment headers preserve provider/path and truncate both lines by display cells", () => {
+test("comment headers lead with the source, then its provider/path and destination, and truncate both lines by display cells", () => {
   for (const width of [84, 48]) {
     const header = commentHeader("长标题".repeat(40), "Destination ".repeat(30), "opencode", "/Users/p/sync/GitHub/another", width)
-    assert.ok(header.title.startsWith("Reference into "))
+    assert.ok(header.title.startsWith("长标题"))
     assert.ok(header.title.endsWith("…"))
     assert.ok(textWidth(header.title) <= width)
-    assert.ok(textWidth(header.source) <= width)
-    assert.ok(header.source.endsWith(" · OpenCode · sync/GitHub/another"))
+    assert.ok(textWidth(header.route) <= width)
+    assert.ok(header.route.startsWith("OpenCode · sync/GitHub/another → "))
   }
-  assert.equal(commentHeader("Source", "", "pi", "", 84).title, "Reference into New session")
+  assert.deepEqual(commentHeader("Source", "", "pi", "", 84), { title: "Source", route: "Pi → New session" })
 })
 
 test("comment field has a real five-row minimum, grows to twelve and respects terminal height", () => {
@@ -65,4 +65,29 @@ test("comment field has a real five-row minimum, grows to twelve and respects te
   assert.equal(commentLineCount(Array(8).fill("line").join("\n"), 82), 8)
   assert.equal(commentLineCount("会话".repeat(12), 12), 4)
   assert.equal(commentLayout(100, 40, commentLineCount(Array(8).fill("line").join("\n"), 82)).fieldRows, 8)
+})
+
+test("project matching stops at path boundaries and handles Windows separators", () => {
+  assert.equal(inProject("/a/foo", "/a/foo"), true)
+  assert.equal(inProject("/a/foo/pkg/api", "/a/foo"), true)
+  assert.equal(inProject("/a/foobar", "/a/foo"), false)
+  assert.equal(inProject("/a", "/a/foo"), false)
+  assert.equal(inProject("", "/a/foo"), false)
+  assert.equal(inProject("/a/foo/", projectKey("/a/foo")), true)
+  assert.equal(inProject("/anything", "/"), true)
+  assert.equal(inProject("C:\\Work\\Foo\\pkg", projectKey("c:/work/foo")), true)
+  assert.equal(inProject("C:\\Work\\Foobar", projectKey("C:\\Work\\Foo")), false)
+  assert.equal(inProject("/a/foo\\bar", "/a/foo"), false)
+})
+
+test("projects order by recent activity, count nested sessions and name collisions by parent", () => {
+  const at = (...paths: string[]) => paths.map(project_path => ({ project_path }))
+  assert.deepEqual(listProjects(at("/w/one/app/pkg", "/w/two/app", "", "/w/one/app", "/w/two/app/", "/w/solo")), [
+    { key: "/w/one/app/pkg", count: 1, name: "pkg" },
+    { key: "/w/one/app", count: 2, name: "app · /w/one" },
+    { key: "/w/two/app", count: 2, name: "app · /w/two" },
+    { key: "/w/solo", count: 1, name: "solo" },
+  ])
+  assert.deepEqual(listProjects(at("C:\\Work\\A\\App", "c:/work/a/app", "D:\\B\\App")).map(p => [p.name, p.count]), [["App · C:\\Work\\A", 2], ["App · D:\\B", 1]])
+  assert.deepEqual(listProjects(at("")), [])
 })

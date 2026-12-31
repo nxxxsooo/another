@@ -76,10 +76,48 @@ function rowDirectory(directory, cwd, all) {
   return directoryTail(dir)
 }
 
+const trimPath = (path) => path.replace(windowsPath(path) ? /(?<=.)[\\/]+$/ : /(?<=.)\/+$/, "")
+
+// Comparison form of a project directory: Windows paths fold case and separators.
+function projectKey(directory) {
+  const path = trimPath(directory)
+  return windowsPath(directory) ? path.replace(/\\/g, "/").toLowerCase() : path
+}
+
+function inProject(directory, key) {
+  const path = projectKey(directory)
+  return path === key || path.startsWith(key.endsWith("/") ? key : `${key}/`)
+}
+
+// Sessions arrive newest first, so projects come out by most recent activity,
+// counting the sessions in directories below them.
+function listProjects(sessions) {
+  const paths = new Map()
+  for (const s of sessions) if (s.project_path && !paths.has(projectKey(s.project_path))) paths.set(projectKey(s.project_path), trimPath(s.project_path))
+  const counts = new Map()
+  for (const s of sessions) {
+    for (let key = projectKey(s.project_path), below = ""; key && key !== below;) {
+      if (paths.has(key)) counts.set(key, (counts.get(key) ?? 0) + 1)
+      const slash = key.lastIndexOf("/")
+      below = key
+      key = slash < 0 ? "" : key.slice(0, slash) || "/"
+    }
+  }
+  const found = [...counts].map(([key, count]) => {
+    const path = paths.get(key)
+    const slash = windowsPath(path) ? Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) : path.lastIndexOf("/")
+    return { key, count, name: path.slice(slash + 1) || path, parent: path.slice(0, Math.max(0, slash)) }
+  })
+  const names = new Map()
+  for (const p of found) names.set(p.name, (names.get(p.name) ?? 0) + 1)
+  return found.map(p => ({ key: p.key, count: p.count, name: names.get(p.name) > 1 && p.parent ? `${p.name} · ${directoryTail(p.parent)}` : p.name }))
+}
+
 function visibleSessions(sessions, options) {
   const words = options.filter.toLowerCase().split(/\s+/).filter(Boolean)
   return sessions.filter(s => !(s.provider === "opencode" && s.id === options.supervisor))
     .filter(s => !options.provider || s.provider === options.provider)
+    .filter(s => !options.project || inProject(s.project_path, options.project))
     .filter(s => {
       const haystack = `${s.title} ${s.id} ${s.project_path} ${providerName(s.provider)}`.toLowerCase()
       return words.every(word => haystack.includes(word))
@@ -164,15 +202,34 @@ function serverContext(session, serverName, first, last) {
   ].join("")
 }
 
-// The first few non-empty lines of a conversation context, each cut short, for a preview.
-function previewLines(text, count = 6, width = 160) {
-  const lines = []
-  for (const line of String(text).split(/\r?\n/)) {
-    const trimmed = line.trim()
-    if (trimmed) lines.push(truncate(trimmed, width))
-    if (lines.length >= count) break
-  }
-  return lines
+// A context is read after the list, so its heading holds the newer title.
+const contextTitle = (text, fallback) => {
+  const title = /^# (.+)/.exec(text)?.[1].trim()
+  return title && title !== "Untitled session" ? title : fallback
 }
 
-module.exports = { previewLines, providerName, truncate, directoryTail, parseReferenceInput, checkSessions, parseStatus, rowDirectory, visibleSessions, providersOf, ago, referenceQuote, sessionKey, serverSessions, serverContext }
+// The turns of a conversation context, for a preview. `omitted` counts what the
+// excerpt left out before a turn; it is true when the number is unknown.
+function previewTurns(text) {
+  const turns = []
+  let turn, omitted
+  const close = () => {
+    if (!turn) return
+    const gap = /(?:^|\n)\*… (?:(\d+) )?turns? omitted …\*\s*$/.exec(turn.text)
+    if (gap) { turn.text = turn.text.slice(0, gap.index); omitted = gap[1] ? Number(gap[1]) : true }
+    turn.text = turn.text.trim()
+    if (turn.text) turns.push(turn)
+  }
+  for (const line of String(text).split(/\r?\n/)) {
+    const head = /^## (?:\d+ · )?(User|Assistant)(?: · (\d{4}-\d\d-\d\d) (\d\d:\d\d) UTC)?$/.exec(line)
+    if (head) {
+      close()
+      turn = { role: head[1], at: head[2] ? `${head[2]}T${head[3]}:00Z` : "", omitted, text: "" }
+      omitted = undefined
+    } else if (turn) turn.text += `${line}\n`
+  }
+  close()
+  return turns
+}
+
+module.exports = { projectKey, inProject, listProjects, contextTitle, previewTurns, providerName, truncate, directoryTail, parseReferenceInput, checkSessions, parseStatus, rowDirectory, visibleSessions, providersOf, ago, referenceQuote, sessionKey, serverSessions, serverContext }

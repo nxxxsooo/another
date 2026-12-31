@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import { test } from "node:test"
+import { inProject, listProjects } from "./format.ts"
 import { directoryTail, providerName, truncate } from "./labels.ts"
 import { checkSessions, parseReferenceInput } from "./ref.ts"
 import { parseStatus } from "./watch.ts"
@@ -148,6 +149,7 @@ function host(options: { routed?: object | null; active?: boolean; quotable?: bo
     Dialog: { Open: (id: string) => log.push(`open:${id}`), Close: () => log.push("close") },
     Toast: { Show: (spec: any) => toasts.push(spec) },
     App: { Platform: "macos" },
+    Theme: { IsDark: () => false, Changed: signal() },
   }
   const ctx = {
     services, CreateSignal: signal, CreateEditor: () => editors[created++],
@@ -172,7 +174,7 @@ const sessions = [
 ]
 const handlers = (overrides: Record<string, (input: any) => any> = {}) => ({
   "another.sessions.ref/list": () => ok({ sessions }),
-  "another.sessions.ref/context": ({ id }: { id: string }) => ok({ text: `# Context of ${id}\n\n` }),
+  "another.sessions.ref/context": ({ id }: { id: string }) => ok({ text: `# ${sessions.find(s => s.id === id)?.title}\n\n` }),
   "another.sessions.watch/status": () => ok({ groups: {} }),
   "another.sessions.watch/add": ({ supervisor, member }: any) => ok({ groups: { [supervisor]: [member] } }),
   "another.sessions.watch/rm": () => ok({ groups: {} }),
@@ -220,7 +222,7 @@ test("the picker lists this project's other conversations and quotes the picked 
   assert.deepEqual(h.calls.find(c => c.method === "context")!.input, { directory: "/work/app", all: false, id: "c1", provider: "codex" })
   assert.deepEqual(h.log, ["open:ref", "close", "attach", "focus"])
   assert.deepEqual(h.quotes, [{
-    text: "# Context of c1", label: "Codex · Fix login bug",
+    text: "# Fix login bug", label: "Codex · Fix login bug",
     source: "the Codex conversation \"Fix login bug\" (another context c1 --provider codex)", focus: true,
   }])
   assert.deepEqual(h.inserted, [], "an empty comment inserts nothing")
@@ -235,7 +237,7 @@ test("picking a row opens a comment step naming the conversation, and Attach ins
   await settle()
   press(rowsOf(h.render())[0])
   const root = h.render()
-  assert.deepEqual(texts(root).slice(0, 2), ["Reference into this conversation", "From Fix login bug · Codex · /work/app"])
+  assert.deepEqual(texts(root).slice(0, 5), ["Fix login bug", "Codex", "/work/app", "→", "this conversation"])
   const field = commentField(root)
   assert.equal(field.a.editor, h.note)
   assert.equal(field.a.placeholder, "How should the assistant use this conversation? (optional)")
@@ -250,18 +252,25 @@ test("picking a row opens a comment step naming the conversation, and Attach ins
   assert.deepEqual(h.inserted, ["Use this to fix the login bug.\nKeep the tests."])
 })
 
-const long = ["# Context of c1", "", "  first line  ", "second", "", "third", "fourth", "fifth", "sixth", "seventh", "x".repeat(400)].join("\n")
+const long = [
+  "# Context of c1", "", "- Agent: Codex", "- Turns: 40, 3 shown", "", "> Excerpt from another agent's session.", "",
+  "## 1 · User · 2026-12-14 10:00 UTC", "", "First question", "", "## Heading in a message", "",
+  "*… 37 turns omitted …*", "", "## 39 · Assistant", "", "  indented", "answer", "", "## 40 · User · 2026-12-14 11:00 UTC", "", "Last question", "",
+].join("\n")
 const previewBox = (root: Node) => [...walk(root)].find(n => n.t === "col" && n.a.label === "Preview")!
 const previewTexts = (root: Node) => [...walk(previewBox(root).b)].filter(n => n.t === "text").map(n => String(n.a))
 
-test("preview lines are the first non-empty lines of the context, each cut short", () => {
-  assert.deepEqual(lib.previewLines(long), ["# Context of c1", "first line", "second", "third", "fourth", "fifth"])
-  assert.deepEqual(lib.previewLines("a\r\n\r\n b \n"), ["a", "b"])
-  assert.deepEqual(lib.previewLines(""), [])
-  assert.equal(lib.previewLines("x".repeat(400))[0].length, 160)
+test("preview turns are the messages of a context, without its header and with the gaps between them", () => {
+  assert.deepEqual(lib.previewTurns(long), [
+    { role: "User", at: "2026-12-14T10:00:00Z", omitted: undefined, text: "First question\n\n## Heading in a message" },
+    { role: "Assistant", at: "", omitted: 37, text: "indented\nanswer" },
+    { role: "User", at: "2026-12-14T11:00:00Z", omitted: undefined, text: "Last question" },
+  ])
+  assert.deepEqual(lib.previewTurns("# Title\r\n\r\n## User\r\n\r\nhi\r\n\r\n*… turns omitted …*\r\n\r\n## Assistant\r\n\r\nyes\r\n").map((t: any) => [t.role, t.omitted, t.text]), [["User", undefined, "hi"], ["Assistant", true, "yes"]])
+  assert.deepEqual(lib.previewTurns("# Only a header\n"), [])
 })
 
-test("the comment step centers a 600-wide column holding the header, preview, field and footer", async () => {
+test("the comment step centers a 720-wide column holding the header, preview, field and footer", async () => {
   const h = host({ handlers: handlers() })
   h.command.run("")
   await settle()
@@ -270,14 +279,14 @@ test("the comment step centers a 600-wide column holding the header, preview, fi
   const root = h.render()
   assert.equal(root.a.align, "center")
   const column = root.b[0]
-  assert.equal(column.a.maxW, 600)
+  assert.equal(column.a.maxW, 720)
   const inside = [...walk(column.b)]
   for (const t of ["field", "button"]) assert.ok(inside.some(n => n.t === t), `${t} is inside the column`)
   assert.ok(inside.includes(previewBox(root)))
   assert.equal(inside.filter(n => n.t === "button").length, 2)
 })
 
-test("picking shows a loader, then a short preview, and Attach reuses the fetched context", async () => {
+test("picking shows a loader, then the turns, and Attach reuses the fetched context", async () => {
   let release!: (value: unknown) => void
   const pending = new Promise(resolve => { release = resolve })
   const h = host({ handlers: handlers({ "another.sessions.ref/context": () => pending }) })
@@ -288,12 +297,16 @@ test("picking shows a loader, then a short preview, and Attach reuses the fetche
   assert.equal(h.calls.filter(c => c.method === "context").length, 1)
   release(ok({ text: long }))
   await settle()
-  assert.deepEqual(previewTexts(h.render()), ["Preview", "# Context of c1", "first line", "second", "third", "fourth", "fifth"])
+  const shown = previewTexts(h.render())
+  assert.equal(shown[0], "You")
+  assert.ok(shown.includes("37 turns omitted"))
+  assert.equal(shown.at(-1), "Last question")
+  assert.equal(previewBox(h.render()).b[0].a.stickBottom, true, "the preview opens at the latest turn")
   press(attachButton(h.render()))
   await settle()
   assert.equal(h.calls.filter(c => c.method === "context").length, 1, "Attach reuses the preview's fetch")
   assert.equal(h.quotes.length, 1)
-  assert.match(h.quotes[0].text, /^# Context of c1\n\n {2}first line/)
+  assert.match(h.quotes[0].text, /^# Context of c1\n\n- Agent: Codex/)
 })
 
 test("Attach while the preview is still loading waits for that fetch", async () => {
@@ -319,7 +332,7 @@ test("a failed preview shows a short error and Attach fetches again", async () =
   await settle()
   press(rowsOf(h.render())[0])
   await settle()
-  assert.deepEqual(previewTexts(h.render()), ["Preview", "Could not load a preview: context request to another.sessions.ref failed with HTTP 500: boom"])
+  assert.deepEqual(previewTexts(h.render()), ["Could not load a preview: context request to another.sessions.ref failed with HTTP 500: boom"])
   assert.equal(h.toasts.length, 0, "a failed preview is quiet; only Attach toasts")
   h.note.SetText("note")
   press(attachButton(h.render()))
@@ -345,7 +358,7 @@ test("the quote button and Shift+Enter attach straight from the list without a c
   const h = host({ handlers: handlers() })
   h.command.run("")
   await settle()
-  const quoteButton = (root: Node, index: number) => [...walk(rowsOf(root)[index].b)].find(n => n.t === "iconButton" && n.a.icon === "markdown-quote")!
+  const quoteButton = (root: Node, index: number) => [...walk(rowsOf(root)[index].b)].find(n => n.t === "iconButton" && n.a.icon === "outline-quote")!
   press(quoteButton(h.render(), 1))
   await settle()
   assert.deepEqual(h.log, ["open:ref", "close", "attach", "focus"])
@@ -447,6 +460,22 @@ test("reopening the picker shows a conversation's new title", async () => {
   await settle()
   assert.deepEqual(before, ["First name"])
   assert.deepEqual(rowTitles(h.render()), ["Second name"])
+})
+
+test("the comment step and the quote use the title the conversation has now", async () => {
+  const h = host({ handlers: handlers({ "another.sessions.ref/context": () => ok({ text: "# Renamed after listing\n\n- Agent: Codex\n" }) }) })
+  h.command.run("")
+  await settle()
+  press(rowsOf(h.render())[0])
+  await settle()
+  assert.equal(texts(h.render())[0], "Renamed after listing")
+  press([...walk(h.render())].find(n => n.t === "button" && n.a.text === "Back")!)
+  assert.equal(rowTitles(h.render())[0], "Renamed after listing")
+  press(rowsOf(h.render())[0])
+  attachButton(h.render()).a.onPress()
+  await settle()
+  assert.equal(h.quotes[0].label, "Codex · Renamed after listing")
+  assert.match(h.quotes[0].source, /"Renamed after listing"/)
 })
 
 test("filtering, the provider select and ⌘Enter search messages drive the list", async () => {
@@ -620,4 +649,45 @@ test("a server conversation keeps its opening and closing turns", () => {
   assert.deepEqual(turns(paged), [1, 2, 3, 9, 10, 11, 12])
   assert.match(paged, /… turns omitted/)
   assert.match(lib.serverContext(nas, "NAS", undefined, [{ ...said(1), text: "x".repeat(2010) }]), /10 more characters/)
+})
+
+test("the project select narrows all-projects lists and resets with scope and reload", async () => {
+  const rows = [
+    session("r", "opencode", "Root", "/a/foo"), session("n", "pi", "Nested", "/a/foo/pkg"),
+    session("s", "pi", "Sibling", "/a/foobar"), session("l", "codex", "Loose"),
+  ]
+  const h = host({ handlers: handlers({ "another.sessions.ref/list": ({ query }: any) => ok({ sessions: query ? rows.slice(2) : rows }) }) })
+  const select = (label: string) => [...walk(h.render())].find(n => n.t === "select" && n.a.label === label)
+  h.command.run("")
+  await settle()
+  assert.equal(select("Project"), undefined)
+  select("Scope")!.a.onChange({ value: "all" })
+  await settle()
+  assert.deepEqual(select("Project")!.a.options.map((o: any) => o.label), ["Any project", "foo (2)", "pkg (1)", "foobar (1)"])
+  select("Project")!.a.onChange({ value: "/a/foo" })
+  assert.deepEqual(rowTitles(h.render()), ["Root", "Nested"])
+  select("Provider")!.a.onChange({ value: "pi" })
+  assert.deepEqual(rowTitles(h.render()), ["Nested"])
+  h.editor.SetText("root")
+  assert.deepEqual(rowTitles(h.render()), [])
+  h.editor.SetText("")
+  select("Provider")!.a.onChange({ value: "all" })
+  select("Scope")!.a.onChange({ value: "project" })
+  await settle()
+  select("Scope")!.a.onChange({ value: "all" })
+  await settle()
+  assert.equal(select("Project")!.a.value, "")
+  select("Project")!.a.onChange({ value: "/a/foo" })
+  h.editor.SetText("words")
+  const field = [...walk(h.render())].find(n => n.t === "field")!
+  field.a.onSubmit({ mod: true })
+  await settle()
+  assert.equal(select("Project")!.a.value, "")
+  assert.deepEqual(rowTitles(h.render()), ["Sibling", "Loose"])
+})
+
+test("the GUI project helpers agree with the TUI's", () => {
+  const rows = ["/w/one/app/pkg", "/w/two/app", "", "/w/one/app", "/w/two/app/", "C:\\Work\\A\\App", "c:/work/a/app", "/"].map(project_path => ({ project_path }))
+  assert.deepEqual(lib.listProjects(rows), listProjects(rows))
+  for (const { project_path } of rows) for (const { key } of listProjects(rows)) assert.equal(lib.inProject(project_path, key), inProject(project_path, key))
 })

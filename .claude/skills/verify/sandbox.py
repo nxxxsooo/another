@@ -293,10 +293,14 @@ def check():
 
     choose("Scope", "All projects")
     expect("All projects adds the other directory", ["Invoice export elsewhere"])
+    choose("Project", "elsewhere (1)")
+    expect("project select narrows to one directory", ["Invoice export elsewhere"], absent=["Webhook retry backoff", "Pagination cursor fix"])
+    snap(ROOT / "project.png")
+    choose("Project", "Any project")
     choose("Scope", "second")
     expect("second server lists its conversations", ["Remote cache eviction", "second"], absent=["Webhook retry backoff"])
     click("Remote cache eviction")
-    expect("comment step previews the remote conversation", ["Reference into Current conversation", "# Remote cache eviction", "OpenCode on second", "Attach"])
+    expect("comment step previews the remote conversation", ["this conversation", "Remote cache eviction", "Eviction ran on every write.", "Attach"])
     click("Back")
     click("Close")
     open_ref("heliotrope")
@@ -308,7 +312,7 @@ def check():
     expect("eye button unwatches", absent=["Stop watching"])
 
     click("Webhook retry backoff")
-    expect("comment step previews the conversation", ["From Webhook retry backoff", "# Webhook retry backoff"])
+    expect("comment step previews the conversation", ["this conversation", "Backoff had no jitter."])
     click("Attach")
     expect("Attach puts a quote card in the composer",
            ["OpenCode · Webhook retry backoff"], absent=["plugin-dialog-another-sessions.ref"])

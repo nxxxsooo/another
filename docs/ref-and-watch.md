@@ -29,14 +29,31 @@ evidence belong to the release receipt rather than this design contract.
 | Enter on a row | Open the reference's multiline comment/send dialog |
 | Ctrl+A | Switch the same query between this project / all projects; reuse cached results, reset page |
 | Alt+P | Cycle All → each provider present in the results → All; reset page |
+| Alt+O | All projects only: search the project list and narrow to one; reset page |
 | Ctrl+W | Watch/unwatch the highlighted OpenCode session |
-| Escape | Cancel the picker or comment dialog without sending |
+| Escape | Cancel the picker or comment dialog without sending; in the project list, return to the picker unchanged |
 
 Provider cycling uses **Alt+P**, not Ctrl+P: OpenCode reserves Ctrl+P for the
 global palette and dialog navigation. Alt+P was absent from the inspected V2
 default key definitions and local overrides. If a provider disappears after
 changing scope/results, the filter resets to All. Provider filtering never
 removes the provider tag from a row.
+
+## Project filter
+
+Across all projects (and, in Desktop, on another server) the list can be narrowed
+to one project, on top of the provider, server and text filters. Projects come
+from the loaded sessions' `project_path`, with no extra CLI call, ordered by most
+recent activity and shown with a session count. Equal directory names add their
+parent's tail. A project includes sessions in directories below it, matched on
+path boundaries; Windows paths ignore case and separator style. Sessions without
+a path appear only under All projects. Changing scope clears the choice, as does
+a reload that no longer contains it.
+
+In the TUI, Alt+O opens the searchable list with All projects first, and the
+choice shows in the picker title as `Project: <name>`. Alt+O is absent from the
+key definitions built into OpenCode 2.7.0, including the input bindings a dialog's
+search field uses.
 
 `●` means OpenCode's own cached session status is currently running. `盯` marks
 members watched by the captured supervisor. An idle session can still be watched.
@@ -51,9 +68,9 @@ the first 3 and last 6 eligible dialogue turns, at most 2,000 runes per turn and
 24,000 total. Notification-only harness user messages do not occupy recall slots;
 full exports remain unchanged.
 
-The single optional multiline prompt has a strong heading
-`Reference into <destination or New session>` and a muted second line
-`From <source> · <provider> · <directory tail>`, both truncated by terminal cells.
+The single optional multiline prompt has the source's title as a strong heading
+and a muted second line
+`<provider> · <directory tail> → <destination or New session>`, both truncated by terminal cells.
 It uses the native large, non-centered dialog with 1-row top/bottom and 2-cell
 left/right padding. The inset field has a real numeric five-row minimum, grows
 with document content to twelve rows (bounded by terminal height), and sits on
@@ -144,20 +161,23 @@ not load plugin GUIs.
   message. Watching reuses `another.sessions.watch`.
 - The picker is an `x-large` dialog (`AddDialog`): a filter field (title,
   directory, provider), **Search messages** / ⌘Enter (Ctrl+Enter elsewhere) for
-  full-text search, scope and provider selects, `●` from the client's session
+  full-text search, scope and provider selects (plus a project select outside
+  this-project scope, whose unfiltered entry reads **Any project**) with the number
+  of conversations on a second line, so the filter field keeps its width, `●` from the client's session
   state, and an eye button per OpenCode row for watch/unwatch. Cross-project
   watching asks for confirmation inside the dialog first. Rows live in a native
   virtual list, so keyboard movement and hover highlight work as in the TUI.
 - Picking a row (Enter in the filter, or a click) switches the dialog to a comment
-  step: a centered column at most 600 wide holding a header (`Reference into <this
-  conversation>`, `From <title> · <provider> · <directory>`), a preview, a multiline
+  step: a full-height centered column at most 720 wide holding a header (the
+  picked title, then `<provider> · <directory> → this conversation`), a preview, a multiline
   field ("How should the assistant use this conversation? (optional)", the TUI's
   wording), **Attach** and **Back**. In the multiline field Enter inserts a newline,
   so ⌘Enter (Ctrl+Enter elsewhere) attaches and Esc goes back to the list with the
   filter intact. Back clears the comment, and every pick starts with an empty one.
-- The preview is fetched on pick with the same `context` call Attach uses: a loader
-  while it loads, then the first six non-empty lines (each cut short) in a raised
-  box, or a short error line if the fetch fails. Attach reuses that fetch (it waits
+- The preview is fetched on pick with the same `context` call Attach uses. It fills
+  the height between the header and the field, shows the excerpt's turns (at most
+  six lines each) without its metadata header, and opens scrolled to the latest;
+  a loader or a short error line takes its place meanwhile. Attach reuses that fetch (it waits
   for one still loading, and retries after a failure), so a pick costs one call.
 - To skip the comment step, **Shift+Enter** in the filter field quotes the
   highlighted row straight away, and each row has a quote button doing the same.
@@ -233,6 +253,17 @@ The picker reuses results only while it is open. `another mcp` resyncs on every
 list request, and announces renamed, new and removed sessions within about 30
 seconds; the MCP servers on a machine share that scan. A reference already
 attached keeps the title it was attached with.
+
+After a row is picked, its title in the header, the card label and the list row
+is the heading of the fetched context, which is newer than the list. The Desktop
+header does not name the destination: the largest text must be what was picked,
+and the app does not notice a rename made by another process.
+
+Desktop colors come from the host theme, so the picker follows whatever theme is
+in use. The exception is another's directional pair (`docs/design.md`): violet
+marks the source (the bar beside the picked title, its provider, the highlighted
+row's provider) and mint marks the destination, with darker text shades on light
+themes.
 
 On a store of about 2,100 OpenCode sessions (3.6 GB), listing all projects across
 nine agents took 0.17 s, against 0.02 s without the refresh.
