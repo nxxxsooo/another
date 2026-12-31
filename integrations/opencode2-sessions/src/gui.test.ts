@@ -149,6 +149,7 @@ function host(options: { routed?: object | null; active?: boolean; quotable?: bo
     Dialog: { Open: (id: string) => log.push(`open:${id}`), Close: () => log.push("close") },
     Toast: { Show: (spec: any) => toasts.push(spec) },
     App: { Platform: "macos" },
+    Theme: { IsDark: () => false, Changed: signal() },
   }
   const ctx = {
     services, CreateSignal: signal, CreateEditor: () => editors[created++],
@@ -236,7 +237,7 @@ test("picking a row opens a comment step naming the conversation, and Attach ins
   await settle()
   press(rowsOf(h.render())[0])
   const root = h.render()
-  assert.deepEqual(texts(root).slice(0, 2), ["Fix login bug", "Codex · /work/app → this conversation"])
+  assert.deepEqual(texts(root).slice(0, 5), ["Fix login bug", "Codex", "/work/app", "→", "this conversation"])
   const field = commentField(root)
   assert.equal(field.a.editor, h.note)
   assert.equal(field.a.placeholder, "How should the assistant use this conversation? (optional)")
@@ -346,7 +347,7 @@ test("the quote button and Shift+Enter attach straight from the list without a c
   const h = host({ handlers: handlers() })
   h.command.run("")
   await settle()
-  const quoteButton = (root: Node, index: number) => [...walk(rowsOf(root)[index].b)].find(n => n.t === "iconButton" && n.a.icon === "markdown-quote")!
+  const quoteButton = (root: Node, index: number) => [...walk(rowsOf(root)[index].b)].find(n => n.t === "iconButton" && n.a.icon === "outline-quote")!
   press(quoteButton(h.render(), 1))
   await settle()
   assert.deepEqual(h.log, ["open:ref", "close", "attach", "focus"])

@@ -14,9 +14,14 @@ const FRESH = 30_000
 const COLUMN = 600
 const PAGE = 200
 const PAGES = 5
+// another's source violet and target mint. The host theme colors everything else;
+// text needs its own shades, because the brand pair is unreadable on some grounds.
+const MARK = "#6B50FF"
+/** @type {Record<"light" | "dark", { source: HexColor, target: HexColor }>} */
+const INK = { light: { source: "#5A3FE0", target: "#00704F" }, dark: { source: "#A08FFF", target: "#00FFB2" } }
 
 module.exports = plugin.defineWindow((ctx) => {
-  const { Server, Servers, Sessions, Composer, Dialog, Toast, App } = ctx.services
+  const { Server, Servers, Sessions, Composer, Dialog, Toast, App, Theme } = ctx.services
   const changed = ctx.CreateSignal()
   const filter = ctx.CreateEditor()
   const note = ctx.CreateEditor()
@@ -36,6 +41,7 @@ module.exports = plugin.defineWindow((ctx) => {
     }
   }
   function touch() { rev++; changed.Fire() }
+  const ink = () => INK[Theme.IsDark() ? "dark" : "light"]
   const message = (error) => error instanceof Error ? error.message : String(error)
   const notice = (title, error = false) => Toast.Show({ title, variant: error ? "error" : "default" })
 
@@ -245,6 +251,7 @@ module.exports = plugin.defineWindow((ctx) => {
   note.KeyPressed.Connect((key) => {
     if (st.open && key === "Escape") back()
   })
+  Theme.Changed.Connect(() => { if (st.open) touch() })
   Sessions.Changed.Connect((session) => {
     if (st.open && st.sessions.some((s) => s.provider === "opencode" && s.id === session.id)) touch()
   })
@@ -275,7 +282,7 @@ module.exports = plugin.defineWindow((ctx) => {
     const dir = lib.rowDirectory(s.project_path, st.directory, st.all || !!s.server)
     const cells = [
       ui.box(busy ? { w: 6, h: 6, radius: 3, fill: "accent", help: "Running" } : { w: 6, h: 6, radius: 3 }),
-      ui.text(s.server ? serverName(s.server) : lib.providerName(s.provider), { w: 68, color: s.server ? "accent" : "text-weak", truncate: true }),
+      ui.text(s.server ? serverName(s.server) : lib.providerName(s.provider), { w: 68, color: st.highlight === index ? ink().source : s.server ? "text-interactive" : "text-weak", truncate: true }),
       ui.text(s.title || s.id, { grow: 1, shrink: true, color: "text-base", truncate: true }),
     ]
     if (dir) cells.push(ui.text(dir, { maxW: 320, color: "text-weak", truncate: true }))
@@ -283,7 +290,7 @@ module.exports = plugin.defineWindow((ctx) => {
       ? ui.row({ w: 72, justify: "end" }, [ui.loader({ size: 14 })])
       : ui.text(lib.ago(s.updated_at, Date.now()), { w: 72, color: "text-weak", textAlign: "end", noWrap: true }))
     cells.push(ui.row({ w: 28, justify: "center" }, [ui.iconButton({
-      icon: "markdown-quote", size: "small", label: "Quote without a comment",
+      icon: "outline-quote", size: "small", label: "Quote without a comment",
       help: `Quote now, skipping the comment (Shift+Enter)`, disabled: !!st.working,
       onPress: () => { void attachNow(s) },
     })]))
@@ -346,13 +353,21 @@ module.exports = plugin.defineWindow((ctx) => {
     const busy = st.working === lib.sessionKey(s)
     return ui.col({ w: "full", h: "full", pad: 16, align: "center" }, [
       ui.col({ w: "full", maxW: COLUMN, gap: 12 }, [
-        ui.col({ gap: 2 }, [
-          ui.text(s.title || s.id, { size: 15, color: "text-strong", truncate: true }),
-          ui.text(`${s.server ? serverName(s.server) : lib.providerName(s.provider)}${tail ? ` · ${tail}` : ""} → this conversation`, { color: "text-weak", truncate: true }),
+        ui.row({ gap: 10, align: "center" }, [
+          ui.box({ w: 3, h: 38, radius: 2, fill: MARK }),
+          ui.col({ gap: 2, grow: 1, minW: 0 }, [
+            ui.text(s.title || s.id, { size: 15, color: "text-strong", truncate: true }),
+            ui.row({ gap: 6, align: "center" }, [
+              ui.text(s.server ? serverName(s.server) : lib.providerName(s.provider), { color: ink().source, noWrap: true }),
+              ...(tail ? [ui.text(tail, { color: "text-weak", shrink: true, truncate: true })] : []),
+              ui.text("→", { color: "text-weaker", noWrap: true }),
+              ui.text("this conversation", { color: ink().target, noWrap: true }),
+            ]),
+          ]),
         ]),
         previewBox(),
         ui.field({
-          editor: note, multiline: true, minH: 72, maxH: 200, label: "Comment", keys: ["Escape"],
+          editor: note, multiline: true, w: "full", minH: 72, maxH: 200, label: "Comment", keys: ["Escape"],
           placeholder: "How should the assistant use this conversation? (optional)", readOnly: busy,
           onSubmit: () => { void attach() },
         }),

@@ -257,6 +257,12 @@ is the heading of the fetched context, which is newer than the list. The Desktop
 header does not name the destination: the largest text must be what was picked,
 and the app does not notice a rename made by another process.
 
+Desktop colors come from the host theme, so the picker follows whatever theme is
+in use. The exception is another's directional pair (`docs/design.md`): violet
+marks the source (the bar beside the picked title, its provider, the highlighted
+row's provider) and mint marks the destination, with darker text shades on light
+themes.
+
 On a store of about 2,100 OpenCode sessions (3.6 GB), listing all projects across
 nine agents took 0.17 s, against 0.02 s without the refresh.
 
