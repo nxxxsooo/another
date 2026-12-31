@@ -284,7 +284,7 @@ OpenCode Desktop has `/ref` too: a searchable list with a this-project/all-proje
 scope, a provider filter, a project filter across projects, `●` for running sessions, and an eye button that
 watches or unwatches an OpenCode session. Enter in the filter quotes the
 highlighted session; ⌘Enter or **Search messages** runs a full-text search. The
-pick opens a comment step with a short preview (⌘Enter attaches, Esc goes back); Shift+Enter, or a row's quote button, quotes without a comment; the quote lands
+pick opens a comment step headed by that conversation's current title, with its turns in a preview that opens at the latest (⌘Enter attaches, Esc goes back); Shift+Enter, or a row's quote button, quotes without a comment; the quote lands
 above the composer, your comment is inserted into it and the composer takes focus;
 nothing is sent until you send your own message. When Desktop is connected to other
 OpenCode servers, the scope select lists them too: choose one to quote its
