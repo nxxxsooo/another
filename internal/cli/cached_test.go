@@ -22,25 +22,31 @@ func (p *readScanSpy) Load(ctx context.Context, ref provider.SessionRef) (*model
 	return p.fakeProvider.Load(ctx, ref)
 }
 
-func TestCachedReadCommandsNeverDiscoverOrIndexContent(t *testing.T) {
+type remoteReadSpy struct{ *readScanSpy }
+
+func (remoteReadSpy) RequiresRemoteDiscovery() bool { return true }
+
+func TestCachedReadCommandsNeverReachTheNetworkOrIndexContent(t *testing.T) {
 	p := &readScanSpy{fakeProvider: newFake(t, "alpha")}
 	p.seed(t, sampleConversation("cached", t.TempDir(), "Cached title"))
-	app := newTestApp(t, p)
+	cloud := remoteReadSpy{&readScanSpy{fakeProvider: newFake(t, "cloud")}}
+	cloud.seed(t, sampleConversation("remote", t.TempDir(), "Remote title"))
+	app := newTestApp(t, p, cloud)
 	if err := app.ensureIndex(context.Background(), "", true); err != nil {
 		t.Fatal(err)
 	}
-	p.scans, p.loads = 0, 0
+	p.loads, cloud.scans = 0, 0
 	if err := app.Index.SetMeta("last_update", ""); err != nil {
 		t.Fatal(err)
 	}
-	mustRun(t, app, "list", "--cached", "--all", "--json")
+	wantContains(t, mustRun(t, app, "list", "--cached", "--all", "--json"), "Cached title", "Remote title")
 	mustRun(t, app, "search", "Cached", "--cached", "--all", "--json")
-	if p.scans != 0 || p.loads != 0 {
-		t.Fatalf("cached reads did I/O: scans=%d loads=%d", p.scans, p.loads)
+	if cloud.scans != 0 || p.loads != 0 {
+		t.Fatalf("cached reads waited: remote scans=%d loads=%d", cloud.scans, p.loads)
 	}
 	mustRun(t, app, "context", "cached", "--provider", "alpha", "--cached", "--all")
-	if p.scans != 0 || p.loads != 1 {
-		t.Fatalf("context should load only the requested session: scans=%d loads=%d", p.scans, p.loads)
+	if cloud.scans != 0 || p.loads != 1 {
+		t.Fatalf("context should load only the requested session: remote scans=%d loads=%d", cloud.scans, p.loads)
 	}
 	for _, args := range [][]string{{"list", "--cached", "--refresh"}, {"search", "Cached", "--cached", "--refresh"}, {"context", "cached", "--cached", "--refresh"}} {
 		_, err := run(t, app, args...)

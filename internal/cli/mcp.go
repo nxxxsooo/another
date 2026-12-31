@@ -24,12 +24,14 @@ func (a *App) mcpCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			server, err := (&mcpserver.Server{
+			sessions := &mcpserver.Server{
 				Registry: a.Registry, Index: a.Index, Scope: scope, Limit: limit, Version: version,
-			}).Build()
+			}
+			server, err := sessions.Build()
 			if err != nil {
 				return err
 			}
+			go sessions.Watch(ctx, server)
 			return server.Run(ctx, &mcp.StdioTransport{})
 		},
 	}

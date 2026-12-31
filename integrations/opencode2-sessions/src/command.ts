@@ -31,6 +31,7 @@ export function createSessionsCommand(context: Context, dependencies: { run?: Ru
     const route = context.ui.router.current()
     if (route.type !== "session" && route.type !== "home") return notice("Open a conversation first.")
     active = true
+    results.clear() // Reused only while the picker is open, so titles are current.
     const started = performance.now()
     profile("dispatch", 0)
     try {
@@ -82,7 +83,7 @@ export function createSessionsCommand(context: Context, dependencies: { run?: Ru
         context.ui.dialog.set({ size: "xlarge" })
         profile("picker.visible", performance.now() - started)
         // The dialog API cannot update select rows in place. Prefetch the
-        // opposite scope, then use bounded cached results for toggles/reopens.
+        // opposite scope, then use bounded cached results for toggles.
         void load(!all).catch(() => {}) // Report errors only if that scope is selected.
         const selected = await selection
         if (disposed) return

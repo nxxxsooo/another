@@ -501,8 +501,13 @@ WHERE source_rank = 1`, providerID); err != nil {
 func promoteOrphanedChildren(tx *sql.Tx, providerID string) error {
 	_, err := tx.Exec(`
 UPDATE sessions SET kind = ?
-WHERE provider = ? AND kind = ? AND COALESCE(parent_id, '') <> ''
-  AND NOT EXISTS (
+WHERE provider = ? AND kind = ? AND COALESCE(parent_id, '') <> '' AND `+orphaned,
+		model.SessionKindRoot, providerID, model.SessionKindSubagent)
+	return err
+}
+
+// orphaned holds for a row of sessions whose parent cannot be reached.
+const orphaned = `NOT EXISTS (
     SELECT 1 FROM sessions parent
     WHERE (parent.provider = sessions.provider AND parent.id = sessions.parent_id)
        OR (instr(sessions.parent_id, ':') > 0
@@ -513,8 +518,20 @@ WHERE provider = ? AND kind = ? AND COALESCE(parent_id, '') <> ''
     SELECT 1 FROM session_sources source
     WHERE source.provider = sessions.provider AND source.id = sessions.id
       AND source.parent_id = sessions.parent_id AND source.parent_archived = 1
-  )`, model.SessionKindRoot, providerID, model.SessionKindSubagent)
-	return err
+  )`
+
+// childrenSettled reports whether every child is filed the way its parent's
+// presence asks for. A parent in another agent comes and goes without this
+// provider's own rows changing.
+func childrenSettled(q querier, providerID string) (bool, error) {
+	var unsettled bool
+	err := q.QueryRow(`SELECT EXISTS (
+  SELECT 1 FROM sessions JOIN session_sources own
+    ON own.provider = sessions.provider AND own.storage_path = sessions.storage_path
+  WHERE sessions.provider = ? AND own.kind = ? AND COALESCE(own.parent_id, '') <> ''
+    AND sessions.kind = CASE WHEN `+orphaned+` THEN ? ELSE ? END
+)`, providerID, model.SessionKindSubagent, model.SessionKindSubagent, model.SessionKindRoot).Scan(&unsettled)
+	return !unsettled, err
 }
 
 type ListOpts struct {
@@ -892,7 +909,11 @@ func (s *Store) KeepProviders(enabled []string) error {
 	return tx.Commit()
 }
 
+// SetMeta takes the write lock only for a value that differs.
 func (s *Store) SetMeta(key, value string) error {
+	if current, err := s.GetMeta(key); err == nil && current == value && value != "" {
+		return nil
+	}
 	_, err := s.db.Exec(`INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, key, value)
 	return err
 }
@@ -1138,6 +1159,40 @@ func UpdateIncremental(ctx context.Context, reg *registry.Registry, store *Store
 	return updateIncremental(ctx, reg, store, providerFilter, false)
 }
 
+// RefreshLocal brings the index in line with every agent whose sessions are on
+// this machine, and leaves agents that need the network as they were. It is
+// cheap enough to run before each read, because unchanged sessions are skipped
+// and an unchanged index is not written.
+func RefreshLocal(ctx context.Context, reg *registry.Registry, store *Store, providerFilter string) error {
+	var local []provider.Provider
+	for _, p := range reg.All() {
+		if !remoteDiscovery(p) {
+			local = append(local, p)
+		}
+	}
+	_, err := reconcile(ctx, registry.NewWith(local...), store, providerFilter, false)
+	return err
+}
+
+// localScanKey records when a RefreshLocalWithin scan last started.
+const localScanKey = "last_local_scan"
+
+// RefreshLocalWithin is RefreshLocal for periodic callers. Every open agent
+// keeps its own MCP server, so they share one scan per maxAge between them.
+func RefreshLocalWithin(ctx context.Context, reg *registry.Registry, store *Store, maxAge time.Duration) error {
+	last, err := store.GetMeta(localScanKey)
+	if err != nil {
+		return err
+	}
+	if t, err := time.Parse(time.RFC3339Nano, last); err == nil && time.Since(t) < maxAge {
+		return nil
+	}
+	if err := store.SetMeta(localScanKey, time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
+		return err
+	}
+	return RefreshLocal(ctx, reg, store, "")
+}
+
 // RefreshIncremental retries discovery for the requested providers even if a
 // recent failure would suppress a background scan.
 func RefreshIncremental(ctx context.Context, reg *registry.Registry, store *Store, providerFilter string) (int, error) {
@@ -1145,6 +1200,15 @@ func RefreshIncremental(ctx context.Context, reg *registry.Registry, store *Stor
 }
 
 func updateIncremental(ctx context.Context, reg *registry.Registry, store *Store, providerFilter string, bypassBackoff bool) (int, error) {
+	n, err := reconcile(ctx, reg, store, providerFilter, bypassBackoff)
+	var skipped *ScanFailure
+	if err == nil || errors.As(err, &skipped) {
+		_ = store.SetMeta("last_update", time.Now().UTC().Format(time.RFC3339))
+	}
+	return n, err
+}
+
+func reconcile(ctx context.Context, reg *registry.Registry, store *Store, providerFilter string, bypassBackoff bool) (int, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err
 	}
@@ -1210,7 +1274,9 @@ func updateIncremental(ctx context.Context, reg *registry.Registry, store *Store
 			failed = append(failed, &ProviderScanError{Provider: pid, Err: err})
 			continue
 		}
-		_ = store.ResetDiscoveryBackoff(pid)
+		if remoteDiscovery(p) {
+			_ = store.ResetDiscoveryBackoff(pid)
+		}
 		// Dropping them from seen as well is what removes rows indexed
 		// before this filter existed: reconcile deletes any indexed path the
 		// scan did not claim.
@@ -1244,7 +1310,6 @@ func updateIncremental(ctx context.Context, reg *registry.Registry, store *Store
 			total -= n
 		}
 	}
-	_ = store.SetMeta("last_update", time.Now().UTC().Format(time.RFC3339))
 	// A scan that pruned more than it saw is still a scan that indexed
 	// nothing, not a negative number of sessions.
 	return max(total, 0), scanFailure(failed)
@@ -1484,6 +1549,12 @@ func dropSources(tx *sql.Tx, providerID string, paths []string) error {
 }
 
 func (s *Store) reconcileProvider(providerID string, changed []model.Summary, seen map[string]struct{}) error {
+	if len(changed) == 0 {
+		current, err := s.reconciled(providerID, seen)
+		if err != nil || current {
+			return err
+		}
+	}
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -1497,22 +1568,8 @@ func (s *Store) reconcileProvider(providerID string, changed []model.Summary, se
 			return err
 		}
 	}
-	rows, err := tx.Query(`SELECT storage_path FROM session_sources WHERE provider = ?`, providerID)
+	stale, err := staleSources(tx, providerID, seen)
 	if err != nil {
-		return err
-	}
-	var stale []string
-	for rows.Next() {
-		var path string
-		if err := rows.Scan(&path); err != nil {
-			_ = rows.Close()
-			return err
-		}
-		if _, ok := seen[path]; !ok {
-			stale = append(stale, path)
-		}
-	}
-	if err := rows.Close(); err != nil {
 		return err
 	}
 	if err := dropSources(tx, providerID, stale); err != nil {
@@ -1528,6 +1585,41 @@ func (s *Store) reconcileProvider(providerID string, changed []model.Summary, se
 		return err
 	}
 	return tx.Commit()
+}
+
+type querier interface {
+	Query(string, ...any) (*sql.Rows, error)
+	QueryRow(string, ...any) *sql.Row
+}
+
+// staleSources lists indexed paths the scan no longer found.
+func staleSources(q querier, providerID string, seen map[string]struct{}) ([]string, error) {
+	rows, err := q.Query(`SELECT storage_path FROM session_sources WHERE provider = ?`, providerID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var stale []string
+	for rows.Next() {
+		var path string
+		if err := rows.Scan(&path); err != nil {
+			return nil, err
+		}
+		if _, ok := seen[path]; !ok {
+			stale = append(stale, path)
+		}
+	}
+	return stale, rows.Err()
+}
+
+// reconciled reports whether a scan that found nothing changed leaves nothing
+// to write, so that a read does not queue behind every other reader's lock.
+func (s *Store) reconciled(providerID string, seen map[string]struct{}) (bool, error) {
+	stale, err := staleSources(s.db, providerID, seen)
+	if err != nil || len(stale) > 0 {
+		return false, err
+	}
+	return childrenSettled(s.db, providerID)
 }
 
 // pruneDerived drops search and content rows that no longer match a live

@@ -248,6 +248,9 @@ module.exports = plugin.defineWindow((ctx) => {
     try { initial = lib.parseReferenceInput(input ?? "") } catch (error) { return notice(message(error), true) }
     st = fresh(session, initial)
     st.open = true
+    // Both are reused only while the picker is open, so titles are current.
+    cache.clear()
+    listed = { key: "", visible: [], providers: [] }
     filter.SetText("")
     Dialog.Open(DIALOG)
     refresh()

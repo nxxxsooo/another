@@ -88,7 +88,28 @@ func (p *Provider) Discover(ctx context.Context, opts provider.DiscoverOpts) ([]
 		if !b.p.Installed() {
 			continue
 		}
-		rows, err := b.p.Discover(ctx, opts)
+		marker := "v1:"
+		if b.v2 {
+			marker = "v2:"
+		}
+		// The index knows a session by the path reported below, not by the
+		// one its store uses.
+		backendOpts := opts
+		backendOpts.SkipUnchanged = nil
+		if opts.SkipSource != nil {
+			backendOpts.SkipSource = func(storagePath string, mtime, size int64) bool {
+				id := strings.TrimPrefix(storagePath, b.path+"#")
+				if seen[id] {
+					return true
+				}
+				if !opts.SkipSource(b.path+"#"+marker+id, mtime, size) {
+					return false
+				}
+				seen[id] = true
+				return true
+			}
+		}
+		rows, err := b.p.Discover(ctx, backendOpts)
 		if err != nil {
 			failures = append(failures, err.Error())
 			continue
@@ -101,10 +122,6 @@ func (p *Provider) Discover(ctx context.Context, opts provider.DiscoverOpts) ([]
 			}
 			seen[sm.ID] = true
 			sm.Provider = ProviderID
-			marker := "v1:"
-			if b.v2 {
-				marker = "v2:"
-			}
 			sm.StoragePath = b.path + "#" + marker + sm.ID
 			out = append(out, sm)
 			if opts.Limit > 0 && len(out) >= opts.Limit {

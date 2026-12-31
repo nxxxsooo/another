@@ -44,6 +44,6 @@ func (a *App) contextCmd() *cobra.Command {
 	cmd.Flags().StringVar(&from, "provider", "", "source provider")
 	cmd.Flags().BoolVar(&all, "all", false, "allow a session from any project, not only the current one")
 	cmd.Flags().BoolVar(&refresh, "refresh", false, "refresh index first")
-	cmd.Flags().BoolVar(&cached, "cached", false, "resolve from the cached index without scanning provider stores")
+	cmd.Flags().BoolVar(&cached, "cached", false, "resolve from local agents and the index, without waiting on the network")
 	return cmd
 }

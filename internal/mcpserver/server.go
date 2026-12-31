@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/nxxxsooo/another/internal/index"
@@ -47,7 +49,20 @@ type Server struct {
 	Scope    util.ProjectScope
 	Limit    int
 	Version  string
+
+	limit  int
+	mu     sync.Mutex
+	listed map[string]listing
 }
+
+type listing struct {
+	rank        int
+	title, desc string
+}
+
+// watchInterval is how soon a renamed session reaches a client that keeps its
+// own copy of the list and rereads it only when told to.
+const watchInterval = 30 * time.Second
 
 // ParseSessionURI is the inverse of recall.SessionURI.
 func ParseSessionURI(raw string) (providerID, id string, ok bool) {
@@ -76,30 +91,27 @@ func (s *Server) Build() (*mcp.Server, error) {
 	server := mcp.NewServer(&mcp.Implementation{Name: "another", Title: "another sessions", Version: s.Version},
 		&mcp.ServerOptions{
 			Instructions:              instructions,
-			Capabilities:              &mcp.ServerCapabilities{Resources: &mcp.ResourceCapabilities{}},
+			Capabilities:              &mcp.ServerCapabilities{Resources: &mcp.ResourceCapabilities{ListChanged: true}},
 			SupportedProtocolVersions: protocolVersions,
 		})
-	roots := s.Scope.Roots()
-	rank := map[string]int{}
-	if len(roots) > 0 {
-		items, err := s.Index.List(index.ListOpts{ProjectRoots: roots, Limit: limit})
-		if err != nil {
-			return nil, err
-		}
-		for i, sm := range items {
-			r := s.resource(sm)
-			rank[r.URI] = i
-			server.AddResource(r, s.read)
-		}
+	s.limit = limit
+	if err := s.sync(context.Background(), server, false); err != nil {
+		return nil, err
 	}
 	// The SDK lists resources in URI order, which reads as random in a
 	// picker. The index already ranked them by recency; keep that order.
 	server.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			if method == "resources/list" {
+				// A failed sync leaves the previous list, which still reads.
+				_ = s.sync(ctx, server, false)
+			}
 			res, err := next(ctx, method, req)
 			if list, ok := res.(*mcp.ListResourcesResult); ok && err == nil {
+				s.mu.Lock()
+				defer s.mu.Unlock()
 				sort.SliceStable(list.Resources, func(i, j int) bool {
-					return rank[list.Resources[i].URI] < rank[list.Resources[j].URI]
+					return s.listed[list.Resources[i].URI].rank < s.listed[list.Resources[j].URI].rank
 				})
 			}
 			return res, err
@@ -113,6 +125,65 @@ func (s *Server) Build() (*mcp.Server, error) {
 		URITemplate: uriTemplate,
 	}, s.read)
 	return server, nil
+}
+
+// Watch announces renamed, new and removed sessions until ctx ends.
+func (s *Server) Watch(ctx context.Context, server *mcp.Server) {
+	ticker := time.NewTicker(watchInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			_ = s.sync(ctx, server, true)
+		}
+	}
+}
+
+// sync makes the served resources match the index under current titles. Every
+// change notifies the client, so with namesOnly a session whose message count
+// alone moved is left for the next list request.
+func (s *Server) sync(ctx context.Context, server *mcp.Server, namesOnly bool) error {
+	roots := s.Scope.Roots()
+	if len(roots) == 0 {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	// The rows already indexed still answer when an agent's store does not.
+	if namesOnly {
+		_ = index.RefreshLocalWithin(ctx, s.Registry, s.Index, watchInterval)
+	} else {
+		_ = index.RefreshLocal(ctx, s.Registry, s.Index, "")
+	}
+	items, err := s.Index.List(index.ListOpts{ProjectRoots: roots, Limit: s.limit})
+	if err != nil {
+		return err
+	}
+	listed := make(map[string]listing, len(items))
+	for i, sm := range items {
+		r := s.resource(sm)
+		now := listing{rank: i, title: r.Title, desc: r.Description}
+		old, known := s.listed[r.URI]
+		if !known || old.title != now.title || !namesOnly && old.desc != now.desc {
+			server.AddResource(r, s.read)
+		} else {
+			now.desc = old.desc
+		}
+		listed[r.URI] = now
+	}
+	var gone []string
+	for uri := range s.listed {
+		if _, ok := listed[uri]; !ok {
+			gone = append(gone, uri)
+		}
+	}
+	if len(gone) > 0 {
+		server.RemoveResources(gone...)
+	}
+	s.listed = listed
+	return nil
 }
 
 func (s *Server) resource(sm model.Summary) *mcp.Resource {

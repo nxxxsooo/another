@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"os"
 	"path/filepath"
 	"strings"
@@ -62,6 +63,20 @@ func SQLiteSourceStamp(path string, main os.FileInfo) (time.Time, int64, error) 
 		mtime = wal.ModTime()
 	}
 	return mtime, size + wal.Size(), nil
+}
+
+// RowFingerprint stamps one session inside a database that holds many. A stamp
+// of the whole file changes whenever any session does, which makes every
+// session look edited: each is read again and loses its indexed text.
+func RowFingerprint(fields ...any) (mtime, size int64) {
+	h := fnv.New64a()
+	for _, field := range fields {
+		text := fmt.Sprint(field)
+		_, _ = h.Write([]byte(text))
+		_, _ = h.Write([]byte{0})
+		size += int64(len(text))
+	}
+	return int64(h.Sum64() >> 1), size
 }
 
 type WriteOpts struct {

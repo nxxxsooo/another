@@ -122,6 +122,9 @@ func (p *Provider) Discover(ctx context.Context, opts provider.DiscoverOpts) ([]
 		if opts.ProjectFilter != "" && dirStr != "" && !strings.Contains(dirStr, opts.ProjectFilter) {
 			continue
 		}
+		if opts.SkipSource != nil && opts.SkipSource(p.dbPath+"#"+id, mtime, stampSize) {
+			continue
+		}
 		var msgCount int
 		_ = db.QueryRow(`SELECT COUNT(*) FROM message WHERE session_id = ?`, id).Scan(&msgCount)
 		titleStr := ""

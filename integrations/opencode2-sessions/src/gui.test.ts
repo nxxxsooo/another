@@ -435,6 +435,20 @@ test("a failed context fetch keeps the comment step and the typed comment", asyn
   assert.ok(commentField(h.render()))
 })
 
+test("reopening the picker shows a conversation's new title", async () => {
+  let title = "First name"
+  const h = host({ handlers: handlers({ "another.sessions.ref/list": () => ok({ sessions: [{ ...sessions.find(s => s.id === "c1")!, title }] }) }) })
+  h.command.run("")
+  await settle()
+  const before = rowTitles(h.render())
+  h.dialog.onDismiss()
+  title = "Second name"
+  h.command.run("")
+  await settle()
+  assert.deepEqual(before, ["First name"])
+  assert.deepEqual(rowTitles(h.render()), ["Second name"])
+})
+
 test("filtering, the provider select and ⌘Enter search messages drive the list", async () => {
   const h = host({ handlers: handlers({ "another.sessions.ref/list": ({ query }: any) => ok({ sessions: query ? [sessions[2]] : sessions }) }) })
   h.command.run("--all")

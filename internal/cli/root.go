@@ -168,18 +168,26 @@ func (a *App) ensureIndex(ctx context.Context, providerFilter string, refresh bo
 	}
 	if !refresh {
 		if !index.NeedsIncrementalIndex(reg, a.Index, indexMaxAge) {
-			return nil
+			return reportScanFailure(index.RefreshLocal(ctx, reg, a.Index, ""))
 		}
 	}
 	_, err := index.UpdateIncremental(ctx, reg, a.Index, registry.NormalizeID(providerFilter))
 	return reportScanFailure(err)
 }
 
+// cachedReadBudget bounds what --cached spends catching up with local agents.
+const cachedReadBudget = 2 * time.Second
+
 func (a *App) readIndex(ctx context.Context, providerID string, refresh, cached bool) error {
 	if cached && refresh {
 		return fmt.Errorf("--cached and --refresh cannot be combined")
 	}
 	if cached {
+		// An agent that is slow or unreadable costs freshness, not the answer:
+		// the rows already indexed still are.
+		ctx, cancel := context.WithTimeout(ctx, cachedReadBudget)
+		defer cancel()
+		_ = index.RefreshLocal(ctx, a.Registry, a.Index, registry.NormalizeID(providerID))
 		return nil
 	}
 	return a.ensureIndex(ctx, providerID, refresh)
@@ -291,7 +299,7 @@ func (a *App) listCmd() *cobra.Command {
 	cmd.Flags().IntVar(&limit, "limit", 0, "max results (0 = unlimited)")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "JSON output")
 	cmd.Flags().BoolVar(&refresh, "refresh", false, "refresh index before listing")
-	cmd.Flags().BoolVar(&cached, "cached", false, "read the cached index without scanning provider stores")
+	cmd.Flags().BoolVar(&cached, "cached", false, "answer from local agents and the index, without waiting on the network")
 	cmd.Flags().BoolVar(&includeSubagents, "include-subagents", false, "include child agent sessions")
 	return cmd
 }
@@ -869,7 +877,7 @@ func (a *App) searchCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&asJSON, "json", false, "JSON output")
 	cmd.Flags().BoolVar(&noWait, "no-wait", false, "return available results without waiting for content indexing")
 	cmd.Flags().BoolVar(&refresh, "refresh", false, "refresh index before searching")
-	cmd.Flags().BoolVar(&cached, "cached", false, "read cached metadata and content without indexing")
+	cmd.Flags().BoolVar(&cached, "cached", false, "answer from local agents and the index, without waiting on the network or content indexing")
 	return cmd
 }
 

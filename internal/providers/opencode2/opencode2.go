@@ -110,14 +110,6 @@ func (p *Provider) Discover(ctx context.Context, opts provider.DiscoverOpts) ([]
 		return nil, err
 	}
 	defer func() { _ = db.Close() }()
-	st, err := os.Stat(p.dbPath)
-	if err != nil {
-		return nil, err
-	}
-	stamp, size, err := provider.SQLiteSourceStamp(p.dbPath, st)
-	if err != nil {
-		return nil, err
-	}
 	if !sqliteTableExists(db, "session_v2") {
 		// A database from before this schema holds no sessions another can
 		// read, which is an empty scan rather than a failed one.
@@ -133,8 +125,22 @@ func (p *Provider) Discover(ctx context.Context, opts provider.DiscoverOpts) ([]
 		activeWhere = ` WHERE child.time_archived IS NULL`
 		parentArchived = `EXISTS (SELECT 1 FROM session_v2 parent WHERE parent.id = child.parent_id AND parent.time_archived IS NOT NULL)`
 	}
+	// The latest message tells a finished answer from the one still streaming,
+	// which the session's own update time does not always do.
+	lastMessage := "''"
+	if sqliteTableExists(db, "session_message") {
+		touched, err := sqliteColumnExists(ctx, db, "session_message", "time_updated")
+		if err != nil {
+			return nil, err
+		}
+		stamp := "seq"
+		if touched {
+			stamp = "seq || ':' || time_updated"
+		}
+		lastMessage = `COALESCE((SELECT ` + stamp + ` FROM session_message WHERE session_id = child.id ORDER BY seq DESC LIMIT 1), '')`
+	}
 	rows, err := db.QueryContext(ctx, `SELECT id, directory, COALESCE(title,''), COALESCE(parent_id,''), time_created, time_updated, `+
-		parentArchived+` FROM session_v2 child`+activeWhere+` ORDER BY time_updated DESC`)
+		parentArchived+`, `+lastMessage+` FROM session_v2 child`+activeWhere+` ORDER BY time_updated DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -143,10 +149,15 @@ func (p *Provider) Discover(ctx context.Context, opts provider.DiscoverOpts) ([]
 	for rows.Next() {
 		var row sessionRow
 		var archived bool
-		if err := rows.Scan(&row.id, &row.project, &row.title, &row.parent, &row.created, &row.updated, &archived); err != nil {
+		var last string
+		if err := rows.Scan(&row.id, &row.project, &row.title, &row.parent, &row.created, &row.updated, &archived, &last); err != nil {
 			return nil, err
 		}
 		if opts.ProjectFilter != "" && !strings.Contains(row.project, opts.ProjectFilter) {
+			continue
+		}
+		mtime, size := provider.RowFingerprint(row.id, row.project, row.title, row.parent, row.created, row.updated, archived, last)
+		if opts.SkipSource != nil && opts.SkipSource(p.dbPath+"#"+row.id, mtime, size) {
 			continue
 		}
 		var count int
@@ -173,7 +184,7 @@ func (p *Provider) Discover(ctx context.Context, opts provider.DiscoverOpts) ([]
 			ID: row.id, Provider: ProviderID, ProjectPath: row.project, Title: title,
 			CreatedAt: time.UnixMilli(row.created), UpdatedAt: time.UnixMilli(updated),
 			MessageCount: count, StoragePath: p.dbPath + "#" + row.id,
-			SourceMtime: stamp.UnixNano(), SourceSize: size, Kind: kind, ParentID: row.parent,
+			SourceMtime: mtime, SourceSize: size, Kind: kind, ParentID: row.parent,
 			ParentArchived: archived,
 			Migration:      p.migration(db, row.id),
 		})
