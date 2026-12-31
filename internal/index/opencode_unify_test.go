@@ -44,3 +44,40 @@ func TestOpeningIndexUnifiesFormerOpenCodeRows(t *testing.T) {
 		t.Fatalf("rows = %+v", rows)
 	}
 }
+
+// Content indexed before another could read session_part holds no assistant
+// text, and its session never changes again, so opening the index queues it once.
+func TestOpeningIndexRequeuesOpenCodeContentOnce(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "index.db")
+	content := func(statement string) int {
+		t.Helper()
+		store, err := index.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Close(); err != nil {
+			t.Fatal(err)
+		}
+		db, err := sql.Open("sqlite", path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = db.Close() }()
+		var count int
+		if err := db.QueryRow(`SELECT COUNT(*) FROM content_index WHERE provider = 'opencode'`).Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+		return count
+	}
+	content(`INSERT INTO content_index (provider,session_id,source_mtime,status,indexed_at) VALUES ('opencode','old',1,'ready',1);
+DELETE FROM meta WHERE key = 'opencode_parts_schema_v1'`)
+	if got := content(`INSERT INTO content_index (provider,session_id,source_mtime,status,indexed_at) VALUES ('opencode','new',1,'ready',1)`); got != 0 {
+		t.Fatalf("content rows after upgrade = %d, want 0", got)
+	}
+	if got := content(`SELECT 1`); got != 1 {
+		t.Fatalf("content rows on the next open = %d, want 1", got)
+	}
+}

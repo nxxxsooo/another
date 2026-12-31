@@ -144,18 +144,17 @@ release:
 
     ## Compatibility
 
-    - **Filter `/ref` by project.** Across all projects, pick one project
-      (with its subdirectories): a select in OpenCode Desktop, also for other
-      servers, and `Alt+O` in the terminal.
-    - **The comment step shows what you picked.** It leads with that
-      conversation's title, as it is named now, with the destination on the
-      second line. In Desktop the preview shows the conversation's turns,
-      opens at the latest and fills the window. What gets attached is unchanged.
-    - **Refresh OpenCode recall:** after upgrading, run
+    - **OpenCode replies are back.** Recent OpenCode versions store the agent's
+      replies in a different table, so another showed only your own messages.
+      Preview, `show`, `context`, export, title suggestions and migration read
+      the replies again. Reasoning and tool calls are still left out.
+    - **Migrated or exported an OpenCode session recently?** That copy may lack
+      the agent's replies. The original session is intact; run it again.
+    - **The OpenCode content index is rebuilt once** after upgrading, so search
+      finds those replies. Quit any older `another` still running, because it
+      can index sessions without them.
+    - **Upgrading from 0.41.1 or older:** run
       `another integrations install opencode --kind recall` and restart OpenCode.
-    - **Upgrading from 0.41.0 or older:** the OpenCode content index is rebuilt
-      once, and any older `another` still running should be quit, because it
-      clears that index.
 
     Coverage gaps are documented per platform: see
     [Linux verification](https://github.com/nxxxsooo/another/blob/main/docs/linux-support.md)
