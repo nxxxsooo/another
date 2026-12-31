@@ -718,12 +718,14 @@ func TestDeleteRestoresAMissingDirectoryAndWithdrawsItAgain(t *testing.T) {
 			}
 			time.Sleep(10 * time.Millisecond)
 		}
-		db, err := sql.Open("sqlite", path)
+		db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)")
 		if err != nil {
 			return
 		}
 		defer func() { _ = db.Close() }()
-		_, _ = db.Exec(`DELETE FROM session_v2 WHERE id = 'ses_fixture'`)
+		if _, err := db.Exec(`DELETE FROM session_v2 WHERE id = 'ses_fixture'`); err != nil {
+			t.Errorf("staged server delete: %v", err)
+		}
 	}()
 
 	if err := opencode2.New().DeleteSession(context.Background(), provider.SessionRef{ID: "ses_fixture"}); err != nil {
@@ -767,12 +769,14 @@ func TestDeleteLeavesDirectoriesItDidNotCreate(t *testing.T) {
 	t.Setenv("OPENCODE2_COMMAND", script)
 	go func() {
 		time.Sleep(150 * time.Millisecond)
-		db, err := sql.Open("sqlite", path)
+		db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)")
 		if err != nil {
 			return
 		}
 		defer func() { _ = db.Close() }()
-		_, _ = db.Exec(`DELETE FROM session_v2 WHERE id = 'ses_fixture'`)
+		if _, err := db.Exec(`DELETE FROM session_v2 WHERE id = 'ses_fixture'`); err != nil {
+			t.Errorf("staged server delete: %v", err)
+		}
 	}()
 
 	if err := opencode2.New().DeleteSession(context.Background(), provider.SessionRef{ID: "ses_fixture"}); err != nil {
