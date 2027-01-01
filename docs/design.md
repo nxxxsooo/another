@@ -37,19 +37,23 @@ Use `docs/assets/another-motion-static.jpg` when motion is unsupported or reduce
 
 ## Color Roles
 
-| Role | Value | Use |
-|---|---:|---|
-| Ground | `#0A0A0A` | Primary dark field |
-| Panel | `#141414` | Terminal and banner structure |
-| Rule | `#2D2D38` | Borders, dividers, and selected neutral actions |
-| Foreground | `#F4F4F5` | Primary text; dense content stays neutral |
-| Muted | `#7E7E8F` | Context and supporting copy |
-| Source violet | `#6B50FF` | Brand, current state, and source selection |
-| Target mint | `#00FFB2` | Destination, migration, and success |
-| Intersection | `#68FFD6` | Current row and the meeting of source and target |
-| Magenta | `#FF60FF` | Transient campaign motion only; never stable TUI focus |
-| Blue | `#62D8FF` | Information and transient motion channel |
-| Coral | `#FF6B6B` | Destructive or warning signal |
+| Role | Dark | Light | Use |
+|---|---:|---:|---|
+| Ground | `#0A0A0A` | `#FAFAF7` | Primary field; the TUI uses the terminal's own background when it reports one |
+| Panel | `#141414` | — | Terminal and banner structure |
+| Rule | `#2D2D38` | `#DCDCD4` | Borders and dividers |
+| Neutral fill | `#2D2D38` | `#E6E6DF` | Scope chip and selected neutral actions |
+| Foreground | `#F4F4F5` | `#14121F` | Primary text; dense content stays neutral |
+| Muted | `#7E7E8F` | `#5A586C` | Context and supporting copy |
+| Source violet | `#6B50FF` | `#6B50FF` | Brand, current state, and source selection |
+| Source violet as text | `#8D79FC` | `#4A1FD6` | The same role where it is written rather than filled |
+| Target mint | `#00FFB2` | `#00FFB2` fill, `#00734F` text | Destination, migration, and success |
+| Current row | `#68FFD6` text | `#14121F` on `#DCF77F` | The meeting of source and target |
+| Magenta | `#FF60FF` | — | Transient campaign motion only; never stable TUI focus |
+| Blue | `#62D8FF` | `#006682` | Information and transient motion channel |
+| Coral | `#FF6B6B` | `#CC0033` | Destructive or warning signal |
+
+The TUI picks a column from the background the terminal reports; `ui.theme` fixes one. Public artwork stays dark. The intersection is a glow and cannot be seen on paper, so the light theme marks the current row with a lime highlighter instead. Agent and project chips lay 18% of their color over the actual background, and every label is held to 4.5:1 against what is behind it.
 
 The TUI uses the violet–mint pair as directional grammar, not decorative color blocking. Source overlays and controls are violet; destination overlays and controls are mint; preview, rename, setup, and ordinary confirmation surfaces stay neutral. Provider colors appear only on their short labels, while titles remain foreground or intersection ink for fast scanning.
 

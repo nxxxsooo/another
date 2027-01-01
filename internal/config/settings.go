@@ -80,6 +80,10 @@ type UI struct {
 	// InputSource sets macOS TUI input-source switching: "auto" (the
 	// default) or "off".
 	InputSource string `json:"input_source,omitempty"`
+	// Theme is "light", "dark", or "auto" to follow the background the
+	// terminal reports; absent means auto. It exists for terminals that do
+	// not report one, tmux among them, which auto reads as dark.
+	Theme string `json:"theme,omitempty"`
 	// PathBase is the directory a globally-listed row is read against. With
 	// every session on screen the rows come from unrelated trees, and what
 	// they share is stated on each one: a column of "Documents/sync/…" spends

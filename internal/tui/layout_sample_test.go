@@ -222,6 +222,13 @@ func TestLayoutSample(t *testing.T) {
 	groupModeNames := map[string]int{"tree": groupTree, "date": groupDate}
 	groupMode := groupModeNames[os.Getenv("LAYOUT_SAMPLE_GROUPED")]
 
+	// LAYOUT_SAMPLE_BACKGROUND="#FAFAF7" draws the page as a terminal with that
+	// background would show it.
+	if background := os.Getenv("LAYOUT_SAMPLE_BACKGROUND"); background != "" {
+		dark := relativeLuminance(background) < 0.18
+		applyTheme(resolveTheme("auto", background, dark))
+		t.Cleanup(func() { applyTheme(darkTheme) })
+	}
 	overlayName := os.Getenv("LAYOUT_SAMPLE_OVERLAY")
 	if overlayName == "" {
 		overlayName = "none"

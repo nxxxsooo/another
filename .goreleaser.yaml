@@ -144,17 +144,18 @@ release:
 
     ## Compatibility
 
-    - **OpenCode replies are back.** Recent OpenCode versions store the agent's
-      replies in a different table, so another showed only your own messages.
-      Preview, `show`, `context`, export, title suggestions and migration read
-      the replies again. Reasoning and tool calls are still left out.
-    - **Migrated or exported an OpenCode session recently?** That copy may lack
-      the agent's replies. The original session is intact; run it again.
-    - **The OpenCode content index is rebuilt once** after upgrading, so search
-      finds those replies. Quit any older `another` still running, because it
-      can index sessions without them.
-    - **Upgrading from 0.41.1 or older:** run
-      `another integrations install opencode --kind recall` and restart OpenCode.
+    - **The terminal UI has a light theme.** It follows your terminal's
+      background. On a dark terminal, labels now blend with the real background
+      color instead of assuming near-black.
+    - **tmux and other terminals that do not report a background** keep the
+      dark theme. Set `ui.theme` to `light` or `dark` in
+      `~/.config/another/config.json` to choose one yourself.
+    - **The theme is picked at launch.** After switching your terminal between
+      light and dark, reopen another.
+    - **Upgrading from 0.42.0 or older:** the OpenCode content index is rebuilt
+      once so search finds the agent's replies. Quit any older `another` still
+      running, run `another integrations install opencode --kind recall`, and
+      restart OpenCode.
 
     Coverage gaps are documented per platform: see
     [Linux verification](https://github.com/nxxxsooo/another/blob/main/docs/linux-support.md)
