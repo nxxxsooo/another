@@ -94,10 +94,10 @@ func renderAgentChip(id string) string {
 }
 
 // renderNeutralChip draws a chip that stands for no single agent. It borrows
-// the border color, which is what this interface uses everywhere else for
+// the neutral fill, which is what this interface uses everywhere else for
 // something present but not directional.
 func renderNeutralChip(label string) string {
-	return chipBody(padCode(label), twinTheme.textSubtle, twinTheme.border)
+	return chipBody(padCode(label), twinTheme.textSubtle, twinTheme.neutral)
 }
 
 func chipBody(label string, ink, background lipgloss.Color) string {
@@ -117,17 +117,12 @@ func padCode(code string) string {
 }
 
 // chipColors lays the agent's color over the surface for the block and writes
-// the code in that same color. Two agents in this palette are dark enough that
-// their own color would not clear the tint they produce, so the code is lifted
-// toward the interface's paper white until it does — the hue survives, and the
-// chip stays readable without ten hand-tuned pairs.
+// the code in that same color, moved only as far as it takes to clear the tint
+// it produces — the hue survives, and the chip stays readable on a dark or a
+// light terminal without ten hand-tuned pairs.
 func chipColors(color lipgloss.Color) (ink, tint lipgloss.Color) {
 	tint = blend(color, twinTheme.surface, chipTint)
-	ink = color
-	for i := 0; i < 4 && contrastRatio(relativeLuminance(string(ink)), relativeLuminance(string(tint))) < minChipContrast; i++ {
-		ink = blend(twinTheme.text, ink, 0.25)
-	}
-	return ink, tint
+	return twinTheme.legible(color, tint), tint
 }
 
 // blend mixes strength of the front color into the back one.

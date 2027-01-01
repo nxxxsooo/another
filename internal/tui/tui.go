@@ -300,6 +300,7 @@ func run(reg *registry.Registry, idx *index.Store, engine *migrate.Engine, initi
 			}
 		}
 	}
+	useTerminalTheme(uiCfg.Theme)
 	pathBase := configuredPathBase(uiCfg)
 	pathDepth := configuredPathDepth(uiCfg)
 	recentDays := lastRecentDays(last, uiCfg)

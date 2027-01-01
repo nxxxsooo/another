@@ -221,6 +221,7 @@ var uiLanguages = []i18n.Lang{i18n.LangAuto, i18n.LangEnglish, i18n.LangChinese}
 // all. count is how a row gets a real number anyway: it reads the agent's own
 // storage, in the background, for the agents the index cannot answer for.
 func RunSetup(reg *registry.Registry, counts map[string]int, initial config.Settings, plugins []SetupPlugin, probe func(string) SetupPlugin, count func(string) (int, error)) (config.Settings, bool, error) {
+	useTerminalTheme(initial.UI.Theme)
 	initialTitle := initial.TitleModel
 	initialPolicy := initial.TitlePolicy
 	chosen := initialSetupSelection(initial.EnabledProviders)
@@ -618,7 +619,7 @@ func (m setupModel) pluginRows(width int, compact bool) string {
 	return table
 }
 
-var pluginWarningStyle = lipgloss.NewStyle().Foreground(twinTheme.warning)
+var pluginWarningStyle lipgloss.Style
 
 func (m setupModel) pluginActionHint(plugins []SetupPlugin) string {
 	var enable, review bool
@@ -1009,7 +1010,7 @@ func (m setupModel) View() string {
 		}
 		name := padRight(item.name, txt.setupNameWidth)
 		if color, ok := providerColors[item.id]; ok {
-			name = lipgloss.NewStyle().Foreground(color).Bold(row == m.cursor).Render(name)
+			name = lipgloss.NewStyle().Foreground(twinTheme.legible(color, twinTheme.surface)).Bold(row == m.cursor).Render(name)
 		}
 		// Setup is where an agent is met for the first time, so the chip the
 		// session list will use is shown next to the name it stands for.
@@ -1169,7 +1170,7 @@ func (m setupModel) titlePageBody(panel lipgloss.Style, width int) string {
 		}
 		name := padRight(opt.name, txt.setupNameWidth)
 		if color, ok := providerColors[opt.id]; ok {
-			name = lipgloss.NewStyle().Foreground(color).Bold(i == m.titleCursor).Render(name)
+			name = lipgloss.NewStyle().Foreground(twinTheme.legible(color, twinTheme.surface)).Bold(i == m.titleCursor).Render(name)
 		}
 		if opt.id != "" {
 			name = renderAgentChip(opt.id) + " " + name
