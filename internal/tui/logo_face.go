@@ -2,9 +2,10 @@
 
 package tui
 
-// faceBits is the landing page wordmark on a 5-unit grid, with '#' for ink
-// and ' ' for bare. The rows stay unpacked so logo.go can overlay the copies
-// before folding pairs of sub-rows into terminal cells.
+// The bitmaps use '#' for ink and ' ' for bare. The rows stay unpacked
+// so logo.go can overlay the copies before folding pairs into terminal cells.
+
+// faceBits is the landing page wordmark on a 5-unit grid.
 var faceBits = []string{
 	"  ######    ####    ##    ######    ##########  ####  ####  ##########  ########  ",
 	"  ######    ####    ##    ######    ##########  ####  ####  ##########  ########  ",
@@ -22,7 +23,13 @@ var faceBits = []string{
 	"####  ####  ###   ####    ######       ####     ####  ####  ##########  ####  ####",
 }
 
-const (
-	markWidth   = 82
-	faceSubRows = 14
-)
+// compactFaceBits is the landing page wordmark on a 10-unit grid.
+var compactFaceBits = []string{
+	" ###  ##  #  ###  ##### ## ## ##### #### ",
+	"##### ### # ##### ##### ## ## ##### #####",
+	"## ## ### # ## ##  ##   ## ## ##    ## ##",
+	"## ## ##### ## ##  ##   ##### ####  #### ",
+	"##### ##### ## ##  ##   ## ## ##    #### ",
+	"## ## ## ## #####  ##   ## ## ##### ## ##",
+	"## ## ## ##  ###   ##   ## ## ##### ## ##",
+}

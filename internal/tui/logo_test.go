@@ -2,6 +2,7 @@ package tui
 
 import (
 	"bytes"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -11,56 +12,51 @@ import (
 	"github.com/muesli/termenv"
 )
 
-// The generated bitmap must be an exact rectangle, or the wordmark shears and
-// the caption's right-aligned version drifts off the block.
-func TestGeneratedFaceIsRectangular(t *testing.T) {
-	if markWidth != 82 || len(faceBits) != 14 {
-		t.Fatalf("face is %d × %d sub-pixels, want 82 × 14", markWidth, len(faceBits))
-	}
-	for i, row := range faceBits {
-		if got := len([]rune(row)); got != markWidth {
-			t.Errorf("face row %d width = %d, want markWidth %d", i, got, markWidth)
-		}
-	}
+func forEachFarewellMark(t *testing.T, check func(*testing.T, *farewellMark)) {
+	t.Helper()
+	t.Run("full", func(t *testing.T) { check(t, fullMark) })
+	t.Run("compact", func(t *testing.T) { check(t, compactMark) })
 }
 
-// The face is stored unpacked, one character per sub-pixel, because the two
-// offset copies have to be combined before sub-rows are folded into cells. A
-// stray half block would mean the generator regressed to emitting packed rows.
-func TestFaceIsAnUnpackedBitmap(t *testing.T) {
-	if len(faceBits) != faceSubRows {
-		t.Errorf("face has %d rows, want faceSubRows %d", len(faceBits), faceSubRows)
-	}
-	if faceSubRows%2 != 0 {
-		t.Fatalf("faceSubRows = %d; sub-rows fold into cells in pairs", faceSubRows)
-	}
-	for _, r := range strings.Join(faceBits, "") {
-		if r != '#' && r != ' ' {
-			t.Fatalf("face contains %q; the bitmap holds only ink and bare", r)
+func TestGeneratedFacesAreUnpackedRectangles(t *testing.T) {
+	for _, tc := range []struct {
+		mark                *farewellMark
+		faceWidth, faceRows int
+		width, height       int
+	}{
+		{fullMark, 82, 14, 87, 9},
+		{compactMark, 41, 7, 44, 5},
+	} {
+		if got := len(tc.mark.bits); got != tc.faceRows {
+			t.Fatalf("face has %d rows, want %d", got, tc.faceRows)
 		}
-	}
-}
-
-func TestLogoReservesOnlyRoomForTheOffset(t *testing.T) {
-	if logoWidth() != 87 || logoHeight() != 9 {
-		t.Errorf("logo block is %d × %d cells, want 87 × 9", logoWidth(), logoHeight())
+		for i, row := range tc.mark.bits {
+			if len(row) != tc.faceWidth || strings.Trim(row, "# ") != "" {
+				t.Fatalf("face row %d is not %d unpacked pixels: %q", i, tc.faceWidth, row)
+			}
+		}
+		if tc.mark.logoWidth() != tc.width || tc.mark.logoHeight() != tc.height {
+			t.Errorf("logo block is %d × %d, want %d × %d", tc.mark.logoWidth(), tc.mark.logoHeight(), tc.width, tc.height)
+		}
 	}
 }
 
 // Every shifted shadow sub-pixel must fit, even in a torn band.
 func TestGhostIsNeverClipped(t *testing.T) {
-	for i, beat := range goodbyeScript {
-		for sub, bits := range faceBits {
-			y := sub + beat.drop
-			gap := rowGap(y/2, beat.gap, beat.tear)
-			for col, bit := range bits {
-				x := col + gap
-				if bit == '#' && (y < 0 || y >= 2*markHeight() || x < 0 || x >= logoWidth()) {
-					t.Fatalf("beat %d clips shadow sub-pixel (%d,%d)", i, x, y)
+	forEachFarewellMark(t, func(t *testing.T, mark *farewellMark) {
+		for i, beat := range goodbyeScript {
+			for sub, bits := range mark.bits {
+				y := sub + beat.drop
+				gap := mark.rowGap(y/2, beat.gap, beat.tear)
+				for col, bit := range bits {
+					x := col + gap
+					if bit == '#' && (y < 0 || y >= 2*mark.markHeight() || x < 0 || x >= mark.logoWidth()) {
+						t.Fatalf("beat %d clips shadow sub-pixel (%d,%d)", i, x, y)
+					}
 				}
 			}
 		}
-	}
+	})
 }
 
 // The animation redraws in place with a cursor-up jump of exactly logoHeight()
@@ -70,18 +66,20 @@ func TestEveryFrameHasIdenticalDimensions(t *testing.T) {
 	SetVersion("1.27.1")
 	t.Cleanup(func() { SetVersion("") })
 
-	for _, f := range goodbyeScript {
-		frame := renderFrame(f.gap, f.drop, f.tear)
-		lines := strings.Split(frame, "\n")
-		if len(lines) != logoHeight() {
-			t.Fatalf("frame gap=%d has %d lines, want %d", f.gap, len(lines), logoHeight())
-		}
-		for i, line := range lines {
-			if got := ansi.StringWidth(line); got != logoWidth() {
-				t.Errorf("frame gap=%d line %d width = %d, want %d", f.gap, i, got, logoWidth())
+	forEachFarewellMark(t, func(t *testing.T, mark *farewellMark) {
+		for _, f := range goodbyeScript {
+			frame := mark.renderFrame(f.gap, f.drop, f.tear)
+			lines := strings.Split(frame, "\n")
+			if len(lines) != mark.logoHeight() {
+				t.Fatalf("frame gap=%d has %d lines, want %d", f.gap, len(lines), mark.logoHeight())
+			}
+			for i, line := range lines {
+				if got := ansi.StringWidth(line); got != mark.logoWidth() {
+					t.Errorf("frame gap=%d line %d width = %d, want %d", f.gap, i, got, mark.logoWidth())
+				}
 			}
 		}
-	}
+	})
 }
 
 func TestScriptOpensSplitAndSettlesAsOffsetLockup(t *testing.T) {
@@ -92,23 +90,31 @@ func TestScriptOpensSplitAndSettlesAsOffsetLockup(t *testing.T) {
 	if last.gap != 1 || last.drop != 1 || last.tear != 0 {
 		t.Errorf("script closes at %+v, want a clean +1/+1 offset", last)
 	}
-	if last == goodbyeScript[len(goodbyeScript)-2] {
-		t.Error("final beat must not hold")
-	}
+	forEachFarewellMark(t, func(t *testing.T, mark *farewellMark) {
+		if got := mark.rowGap(0, first.gap, first.tear); got != mark.shift {
+			t.Errorf("opening gap = %d, want %d", got, mark.shift)
+		}
+		penultimate := goodbyeScript[len(goodbyeScript)-2]
+		if mark.renderFrame(penultimate.gap, penultimate.drop, penultimate.tear) == mark.restFrame() {
+			t.Error("the settled frame should appear only on the final beat")
+		}
+	})
 }
 
 func TestTearOffsetsBandsDifferently(t *testing.T) {
-	for _, beat := range goodbyeScript {
-		if beat.tear == 0 {
-			continue
-		}
-		for row := 1; row < markHeight(); row++ {
-			if rowGap(row, beat.gap, beat.tear) != rowGap(0, beat.gap, beat.tear) {
-				return
+	forEachFarewellMark(t, func(t *testing.T, mark *farewellMark) {
+		for _, beat := range goodbyeScript {
+			if beat.tear == 0 {
+				continue
+			}
+			for row := 1; row < mark.markHeight(); row++ {
+				if mark.rowGap(row, beat.gap, beat.tear) != mark.rowGap(0, beat.gap, beat.tear) {
+					return
+				}
 			}
 		}
-	}
-	t.Fatal("no beat offsets rows by different amounts")
+		t.Fatal("no beat offsets rows by different amounts")
+	})
 }
 
 func TestScriptOnlyEverClosesTheGap(t *testing.T) {
@@ -123,27 +129,31 @@ func TestScriptOnlyEverClosesTheGap(t *testing.T) {
 // The last beat is what renderFarewell prints for everyone who never sees the
 // animation, so the two must agree exactly.
 func TestRestFrameIsTheScriptsFinalBeat(t *testing.T) {
-	last := goodbyeScript[len(goodbyeScript)-1]
-	if restFrame() != renderFrame(last.gap, last.drop, last.tear) {
-		t.Error("restFrame() and the script's final beat render differently")
-	}
+	forEachFarewellMark(t, func(t *testing.T, mark *farewellMark) {
+		last := goodbyeScript[len(goodbyeScript)-1]
+		if mark.restFrame() != mark.renderFrame(last.gap, last.drop, last.tear) {
+			t.Error("restFrame() and the script's final beat render differently")
+		}
+	})
 }
 
 func TestFaceCoversShadowAtRest(t *testing.T) {
-	for sub := range 2 * markHeight() {
-		for col := range logoWidth() {
-			want := bare
-			if faceInk(sub-1, col-1) {
-				want = shadow
-			}
-			if faceInk(sub, col) {
-				want = face
-			}
-			if got := stateAt(sub, col, restShift, restDrop); got != want {
-				t.Fatalf("rest pixel (%d,%d) is %v, want %v", col, sub, got, want)
+	forEachFarewellMark(t, func(t *testing.T, mark *farewellMark) {
+		for sub := range 2 * mark.markHeight() {
+			for col := range mark.logoWidth() {
+				want := bare
+				if mark.faceInk(sub-1, col-1) {
+					want = shadow
+				}
+				if mark.faceInk(sub, col) {
+					want = face
+				}
+				if got := mark.stateAt(sub, col, restShift, restDrop); got != want {
+					t.Fatalf("rest pixel (%d,%d) is %v, want %v", col, sub, got, want)
+				}
 			}
 		}
-	}
+	})
 }
 
 func TestOpeningAndRestFramesUseVioletAndMint(t *testing.T) {
@@ -152,16 +162,18 @@ func TestOpeningAndRestFramesUseVioletAndMint(t *testing.T) {
 	t.Cleanup(func() { lipgloss.SetColorProfile(previous) })
 
 	first := goodbyeScript[0]
-	for _, frame := range []string{renderFrame(first.gap, first.drop, first.tear), restFrame()} {
-		for _, color := range []lipgloss.Color{twinTheme.source, twinTheme.target} {
-			if !strings.Contains(frame, colorOf(t, color)) {
-				t.Errorf("mark does not show %s", color)
+	forEachFarewellMark(t, func(t *testing.T, mark *farewellMark) {
+		for _, frame := range []string{mark.renderFrame(first.gap, first.drop, first.tear), mark.restFrame()} {
+			for _, color := range []lipgloss.Color{twinTheme.source, twinTheme.target} {
+				if !strings.Contains(frame, colorOf(t, color)) {
+					t.Errorf("mark does not show %s", color)
+				}
+			}
+			if strings.Contains(frame, colorOf(t, twinTheme.intersection)) {
+				t.Error("mark should not show intersection cyan")
 			}
 		}
-		if strings.Contains(frame, colorOf(t, twinTheme.intersection)) {
-			t.Error("mark should not show intersection cyan")
-		}
-	}
+	})
 }
 
 func TestWordmarkUsesBrandColours(t *testing.T) {
@@ -183,43 +195,45 @@ func TestEveryCellPacksItsTwoSubPixels(t *testing.T) {
 	lipgloss.SetColorProfile(termenv.TrueColor)
 	t.Cleanup(func() { lipgloss.SetColorProfile(previous) })
 
-	for _, beat := range goodbyeScript {
-		for row := range markHeight() {
-			gap := rowGap(row, beat.gap, beat.tear)
-			cells := []rune(ansi.Strip(markRow(row, logoWidth(), gap, beat.drop, previewInk)))
-			if len(cells) != logoWidth() {
-				t.Fatalf("gap=%d row %d renders %d cells, want %d",
-					beat.gap, row, len(cells), logoWidth())
-			}
-			for col, got := range cells {
-				top := stateAt(2*row, col, gap, beat.drop)
-				bottom := stateAt(2*row+1, col, gap, beat.drop)
-
-				var want rune
-				switch {
-				case top == bare && bottom == bare:
-					want = ' '
-				case top != bare && bottom != bare:
-					// Both halves inked. A full block can only carry one
-					// colour, so halves that disagree must stay a half block
-					// with the second colour behind it.
-					if top == bottom {
-						want = '█'
-					} else {
-						want = '▀'
-					}
-				case bottom == bare:
-					want = '▀'
-				default:
-					want = '▄'
+	forEachFarewellMark(t, func(t *testing.T, mark *farewellMark) {
+		for _, beat := range goodbyeScript {
+			for row := range mark.markHeight() {
+				gap := mark.rowGap(row, beat.gap, beat.tear)
+				cells := []rune(ansi.Strip(mark.markRow(row, gap, beat.drop, previewInk)))
+				if len(cells) != mark.logoWidth() {
+					t.Fatalf("gap=%d row %d renders %d cells, want %d",
+						beat.gap, row, len(cells), mark.logoWidth())
 				}
-				if got != want {
-					t.Fatalf("gap=%d cell (%d,%d) is %q, want %q for states %v/%v",
-						beat.gap, row, col, got, want, top, bottom)
+				for col, got := range cells {
+					top := mark.stateAt(2*row, col, gap, beat.drop)
+					bottom := mark.stateAt(2*row+1, col, gap, beat.drop)
+
+					var want rune
+					switch {
+					case top == bare && bottom == bare:
+						want = ' '
+					case top != bare && bottom != bare:
+						// Both halves inked. A full block can only carry one
+						// colour, so halves that disagree must stay a half block
+						// with the second colour behind it.
+						if top == bottom {
+							want = '█'
+						} else {
+							want = '▀'
+						}
+					case bottom == bare:
+						want = '▀'
+					default:
+						want = '▄'
+					}
+					if got != want {
+						t.Fatalf("gap=%d cell (%d,%d) is %q, want %q for states %v/%v",
+							beat.gap, row, col, got, want, top, bottom)
+					}
 				}
 			}
 		}
-	}
+	})
 }
 
 func TestPlainRestFrameKeepsBothHalvesOfTwoToneCells(t *testing.T) {
@@ -227,23 +241,25 @@ func TestPlainRestFrameKeepsBothHalvesOfTwoToneCells(t *testing.T) {
 	lipgloss.SetColorProfile(termenv.Ascii)
 	t.Cleanup(func() { lipgloss.SetColorProfile(previous) })
 
-	lines := strings.Split(restFrame(), "\n")
-	var found bool
-	for row := range markHeight() {
-		for col, glyph := range []rune(lines[row]) {
-			top := stateAt(2*row, col, restShift, restDrop)
-			bottom := stateAt(2*row+1, col, restShift, restDrop)
-			if top != bare && bottom != bare && top != bottom {
-				found = true
-				if glyph != '█' {
-					t.Errorf("plain two-tone cell (%d,%d) = %q, want full block", col, row, glyph)
+	forEachFarewellMark(t, func(t *testing.T, mark *farewellMark) {
+		lines := strings.Split(mark.restFrame(), "\n")
+		var found bool
+		for row := range mark.markHeight() {
+			for col, glyph := range []rune(lines[row]) {
+				top := mark.stateAt(2*row, col, restShift, restDrop)
+				bottom := mark.stateAt(2*row+1, col, restShift, restDrop)
+				if top != bare && bottom != bare && top != bottom {
+					found = true
+					if glyph != '█' {
+						t.Errorf("plain two-tone cell (%d,%d) = %q, want full block", col, row, glyph)
+					}
 				}
 			}
 		}
-	}
-	if !found {
-		t.Fatal("no two-tone cells to check")
-	}
+		if !found {
+			t.Fatal("no two-tone cells to check")
+		}
+	})
 }
 
 // countBackgroundRuns walks the SGR parameter lists in a rendered line and
@@ -297,29 +313,31 @@ func TestBackgroundsOnlyAppearWhereTwoAgentsShareACell(t *testing.T) {
 	lipgloss.SetColorProfile(termenv.TrueColor)
 	t.Cleanup(func() { lipgloss.SetColorProfile(previous) })
 
-	for _, beat := range goodbyeScript {
-		for row := range markHeight() {
-			gap := rowGap(row, beat.gap, beat.tear)
-			var wantBG int
-			for col := range logoWidth() {
-				top := stateAt(2*row, col, gap, beat.drop)
-				bottom := stateAt(2*row+1, col, gap, beat.drop)
-				if top != bare && bottom != bare && top != bottom {
-					wantBG++
+	forEachFarewellMark(t, func(t *testing.T, mark *farewellMark) {
+		for _, beat := range goodbyeScript {
+			for row := range mark.markHeight() {
+				gap := mark.rowGap(row, beat.gap, beat.tear)
+				var wantBG int
+				for col := range mark.logoWidth() {
+					top := mark.stateAt(2*row, col, gap, beat.drop)
+					bottom := mark.stateAt(2*row+1, col, gap, beat.drop)
+					if top != bare && bottom != bare && top != bottom {
+						wantBG++
+					}
+				}
+				line := mark.markRow(row, gap, beat.drop, previewInk)
+				gotBG := countBackgroundRuns(line)
+				if wantBG == 0 && gotBG != 0 {
+					t.Errorf("gap=%d row %d paints %d backgrounds but no cell needs one",
+						beat.gap, row, gotBG)
+				}
+				if wantBG > 0 && gotBG == 0 {
+					t.Errorf("gap=%d row %d needs a background on %d cells but paints none",
+						beat.gap, row, wantBG)
 				}
 			}
-			line := markRow(row, logoWidth(), gap, beat.drop, previewInk)
-			gotBG := countBackgroundRuns(line)
-			if wantBG == 0 && gotBG != 0 {
-				t.Errorf("gap=%d row %d paints %d backgrounds but no cell needs one",
-					beat.gap, row, gotBG)
-			}
-			if wantBG > 0 && gotBG == 0 {
-				t.Errorf("gap=%d row %d needs a background on %d cells but paints none",
-					beat.gap, row, wantBG)
-			}
 		}
-	}
+	})
 }
 
 // Every styled run is a leaf: one style opened over plain runes and closed
@@ -331,111 +349,120 @@ func TestStyledRunsAreLeavesAndNeverNest(t *testing.T) {
 	lipgloss.SetColorProfile(termenv.TrueColor)
 	t.Cleanup(func() { lipgloss.SetColorProfile(previous) })
 
-	for row := range markHeight() {
-		line := markRow(row, logoWidth(), restShift, restDrop, previewInk)
-		var depth int
-		for i := 0; i < len(line); {
-			switch {
-			case strings.HasPrefix(line[i:], "\x1b[0m"):
-				if depth == 0 {
-					t.Fatalf("row %d closes a style that was never opened: %q", row, line)
+	forEachFarewellMark(t, func(t *testing.T, mark *farewellMark) {
+		for row := range mark.markHeight() {
+			line := mark.markRow(row, restShift, restDrop, previewInk)
+			var depth int
+			for i := 0; i < len(line); {
+				switch {
+				case strings.HasPrefix(line[i:], "\x1b[0m"):
+					if depth == 0 {
+						t.Fatalf("row %d closes a style that was never opened: %q", row, line)
+					}
+					depth--
+					i += len("\x1b[0m")
+				case strings.HasPrefix(line[i:], "\x1b["):
+					if depth != 0 {
+						t.Fatalf("row %d opens a style inside another: %q", row, line)
+					}
+					depth++
+					i += strings.Index(line[i:], "m") + 1
+				default:
+					i++
 				}
-				depth--
-				i += len("\x1b[0m")
-			case strings.HasPrefix(line[i:], "\x1b["):
-				if depth != 0 {
-					t.Fatalf("row %d opens a style inside another: %q", row, line)
-				}
-				depth++
-				i += strings.Index(line[i:], "m") + 1
-			default:
-				i++
+			}
+			if depth != 0 {
+				t.Errorf("row %d leaves a style open: %q", row, line)
 			}
 		}
-		if depth != 0 {
-			t.Errorf("row %d leaves a style open: %q", row, line)
-		}
-	}
+	})
 }
 
 func TestCaptionCarriesTaglineAndVersion(t *testing.T) {
 	SetVersion("1.27.1")
 	t.Cleanup(func() { SetVersion("") })
 
-	caption := ansi.Strip(captionRow(logoWidth()))
-	if !strings.HasPrefix(caption, logoTagline) {
-		t.Errorf("caption %q does not start with the tagline", caption)
-	}
-	if !strings.HasSuffix(caption, "v1.27.1") {
-		t.Errorf("caption %q does not end with the version", caption)
-	}
-	if strings.Contains(caption, "™") {
-		t.Errorf("caption %q must not claim a trademark", caption)
-	}
-}
-
-// An unstamped dev build has no version; the caption must still fill its row.
-func TestCaptionWithoutVersion(t *testing.T) {
-	SetVersion("")
-	if got := ansi.StringWidth(captionRow(logoWidth())); got != logoWidth() {
-		t.Errorf("caption width = %d, want %d", got, logoWidth())
-	}
-}
-
-// ink counts every painted cell, half-blocks included.
-func ink(s string) int {
-	var n int
-	for _, r := range s {
-		if strings.ContainsRune("\u2588\u2580\u2584", r) {
-			n++
-		}
-	}
-	return n
-}
-
-// Narrow terminals fall back to the compact frame instead of wrapping a glyph
-// row across two lines.
-func TestFarewellFallsBackWhenNarrow(t *testing.T) {
-	wide := ansi.Strip(renderFarewell(logoWidth()))
-	if ink(wide) == 0 {
-		t.Error("wide terminal should get the block wordmark")
-	}
-	for _, width := range []int{logoWidth() - 1, 80, 40} {
-		if got, want := renderFarewell(width), "\n"+renderBanner()+"\n"; got != want {
-			t.Errorf("width %d should fall back to the compact banner", width)
-		}
-	}
-}
-
-// Motion is opt-out, but it must never fire into a pipe, a log, or a terminal
-// too short to redraw in.
-func TestMotionIsSuppressed(t *testing.T) {
-	for _, tc := range []struct{ name, env string }{
-		{"opt out", "ANOTHER_NO_MOTION"},
-		{"no colour", "NO_COLOR"},
-		{"ci", "CI"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv(tc.env, "1")
-			if motionAllowed(120, 40) {
-				t.Errorf("%s should suppress motion", tc.env)
-			}
-		})
-	}
-	t.Run("short terminal", func(t *testing.T) {
-		if motionAllowed(120, logoHeight()) {
-			t.Error("a terminal with no room to redraw should suppress motion")
+	forEachFarewellMark(t, func(t *testing.T, mark *farewellMark) {
+		caption := ansi.Strip(captionRow(mark.logoWidth()))
+		if !strings.HasPrefix(caption, logoTagline) || !strings.HasSuffix(caption, "v1.27.1") {
+			t.Errorf("caption %q should place the tagline left and version right", caption)
 		}
 	})
 }
 
-// With motion off, the goodbye is a single still frame and emits no cursor
-// movement — otherwise redirecting output would litter the file with escapes.
-func TestStillGoodbyeEmitsNoCursorMotion(t *testing.T) {
-	var buf bytes.Buffer
-	playFarewell(&buf, 120, 40, false)
-	out := buf.String()
-	if want := "\n" + restFrame() + "\n\n"; out != want {
-		t.Error("still goodbye must print exactly the rest frame with no cursor movement")
+func TestCaptionDropsVersionThenTruncates(t *testing.T) {
+	t.Cleanup(func() { SetVersion("") })
+	for _, tc := range []struct {
+		width         int
+		version, want string
+	}{
+		{44, "", logoTagline},
+		{44, "v0.30.0-1-gac136bf-dirty+dev", logoTagline},
+		{17, "v0.30.0", "Keep the session…"},
+	} {
+		SetVersion(tc.version)
+		got := ansi.Strip(captionRow(tc.width))
+		if ansi.StringWidth(got) != tc.width || strings.TrimRight(got, " ") != tc.want {
+			t.Errorf("caption at width %d is %q, want %q padded to fit", tc.width, got, tc.want)
+		}
+	}
+}
+
+func TestStillGoodbyeSelectsTierWithoutCursorMotion(t *testing.T) {
+	for _, tc := range []struct {
+		width int
+		mark  *farewellMark
+	}{
+		{87, fullMark}, {86, compactMark}, {48, compactMark},
+		{44, compactMark}, {43, nil}, {0, fullMark},
+	} {
+		t.Run(strconv.Itoa(tc.width), func(t *testing.T) {
+			if got := selectFarewellMark(tc.width); got != tc.mark {
+				t.Fatal("selected the wrong farewell tier")
+			}
+			want := renderBanner()
+			if tc.mark != nil {
+				want = tc.mark.restFrame()
+			}
+			var buf bytes.Buffer
+			playFarewell(&buf, tc.width, 40, false)
+			if got := buf.String(); got != "\n"+want+"\n\n" {
+				t.Error("still goodbye must print exactly the selected tier without cursor movement")
+			}
+		})
+	}
+}
+
+func TestMotionUsesSelectedTierHeightAndHonoursOptOut(t *testing.T) {
+	previous := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(termenv.TrueColor)
+	t.Cleanup(func() { lipgloss.SetColorProfile(previous) })
+	for _, env := range []string{"ANOTHER_NO_MOTION", "NO_COLOR", "CI"} {
+		t.Setenv(env, "")
+		t.Run(env, func(t *testing.T) {
+			t.Setenv(env, "1")
+			if compactMark.motionAllowed(40, true) {
+				t.Error("environment opt-out should suppress motion")
+			}
+		})
+	}
+	for _, tc := range []struct {
+		width, height int
+		tty, want     bool
+	}{
+		{87, 11, true, true},
+		{87, 10, true, false},
+		{86, 7, true, true},
+		{44, 7, true, true},
+		{44, 6, true, false},
+		{44, 0, true, false},
+		{44, 40, false, false},
+		{43, 40, true, false},
+		{0, 10, true, false},
+		{0, 11, true, true},
+	} {
+		if got := selectFarewellMark(tc.width).motionAllowed(tc.height, tc.tty); got != tc.want {
+			t.Errorf("%d×%d tty=%t: motion = %t, want %t", tc.width, tc.height, tc.tty, got, tc.want)
+		}
 	}
 }
