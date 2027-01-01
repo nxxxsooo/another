@@ -167,7 +167,7 @@ func (d sessionDelegate) Render(w io.Writer, m list.Model, index int, listItem l
 	}
 	cursor := " "
 	if index == m.Index() {
-		cursor = selectedRow.Render("›")
+		cursor = cursorStyle.Render("›")
 	}
 	// The mark gets its own column rather than replacing the cursor, so a
 	// marked row still shows where the cursor is, and so the row width never
@@ -466,7 +466,7 @@ func renderProjectChipCell(path, text string, shown bool, width int, missing boo
 	// keeps one hue whether the column is scoped to a project or not.
 	ink, tint := chipColors(projectColor(path))
 	if missing {
-		ink, tint = twinTheme.textSubtle, twinTheme.border
+		ink, tint = twinTheme.textSubtle, twinTheme.neutral
 	}
 	// A path with a base above it is already the part that differs, so it is
 	// shortened by the same rule as any other one-off path. A global path is
@@ -575,7 +575,7 @@ func (targetDelegate) Render(w io.Writer, m list.Model, index int, listItem list
 		name = selectedRow.Render(name)
 	}
 	if it.id != "" && index != m.Index() {
-		name = lipgloss.NewStyle().Foreground(providerColor(it.id)).Render(name)
+		name = lipgloss.NewStyle().Foreground(providerInk(it.id)).Render(name)
 	}
 	// The picker is where the chip and the spelled-out name are seen together,
 	// which is the only reason a three-letter code on a session row is
@@ -611,7 +611,7 @@ func (sourceDelegate) Render(w io.Writer, m list.Model, index int, listItem list
 		cursor = "› "
 		name = selectedRow.Render(name)
 	} else if it.id != "" {
-		name = lipgloss.NewStyle().Foreground(providerColor(it.id)).Render(name)
+		name = lipgloss.NewStyle().Foreground(providerInk(it.id)).Render(name)
 	}
 	// "all" is not an agent, but it takes a chip too: one column of blocks
 	// reads as a column, one block among words reads as a mistake.

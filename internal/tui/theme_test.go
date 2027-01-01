@@ -207,3 +207,96 @@ func TestDirectionalModalsNeverPaintInheritedBackground(t *testing.T) {
 		}
 	}
 }
+
+// The light and dark palettes answer the same questions, so they are held to
+// the same floor: everything written as text can be read on the surface behind
+// it, and every label can be read on its own fill.
+func TestThemesKeepTextLegible(t *testing.T) {
+	t.Cleanup(func() { applyTheme(darkTheme) })
+	for name, resolved := range map[string]theme{
+		"dark":          resolveTheme("auto", "", true),
+		"dark indigo":   resolveTheme("auto", "#1A1634", true),
+		"light":         resolveTheme("auto", "", false),
+		"light paper":   resolveTheme("auto", "#FAFAF7", false),
+		"light cream":   resolveTheme("auto", "#FFE9CF", false),
+		"forced light":  resolveTheme("light", "", true),
+		"light on dark": resolveTheme("light", "#1A1634", true),
+	} {
+		t.Run(name, func(t *testing.T) {
+			applyTheme(resolved)
+			for role, pair := range map[string][2]lipgloss.Color{
+				"text":         {resolved.text, resolved.surface},
+				"source ink":   {resolved.sourceInk, resolved.surface},
+				"subtle":       {resolved.textSubtle, resolved.surface},
+				"most subtle":  {resolved.textMostSubtle, resolved.surface},
+				"success":      {resolved.success, resolved.surface},
+				"danger":       {resolved.danger, resolved.surface},
+				"warning":      {resolved.warning, resolved.surface},
+				"info":         {resolved.info, resolved.surface},
+				"source chip":  {resolved.onSource, resolved.source},
+				"target chip":  {resolved.onTarget, resolved.target},
+				"danger chip":  {resolved.onDanger, resolved.danger},
+				"neutral chip": {resolved.text, resolved.neutral},
+			} {
+				if got := contrastOf(pair[0], pair[1]); got < minChipContrast {
+					t.Errorf("%s contrast = %.2f, want >= %.1f", role, got, minChipContrast)
+				}
+			}
+			if resolved.highlight != "" && contrastOf(resolved.intersection, resolved.highlight) < minChipContrast {
+				t.Error("the current row cannot be read on its highlight")
+			}
+			for _, id := range knownAgentIDs() {
+				ink, tint := chipColors(providerColor(id))
+				if got := contrastOf(ink, tint); got < minChipContrast {
+					t.Errorf("%s chip contrast = %.2f", id, got)
+				}
+				if got := contrastOf(tint, resolved.surface); got > 2 {
+					t.Errorf("%s chip tint is %.2f against the surface, want a quiet block", id, got)
+				}
+				if got := contrastOf(providerInk(id), resolved.surface); got < minChipContrast {
+					t.Errorf("%s name contrast = %.2f", id, got)
+				}
+			}
+			for _, color := range projectColors {
+				if ink, tint := chipColors(color); contrastOf(ink, tint) < minChipContrast {
+					t.Errorf("project color %s cannot be read on its tint", color)
+				}
+			}
+		})
+	}
+}
+
+// Darkening for a light background must not fold two agents into one color.
+func TestLightThemeKeepsAgentsApart(t *testing.T) {
+	applyTheme(lightTheme)
+	t.Cleanup(func() { applyTheme(darkTheme) })
+	seen := map[lipgloss.Color]string{}
+	for _, id := range knownAgentIDs() {
+		ink, _ := chipColors(providerColor(id))
+		if other, ok := seen[ink]; ok {
+			t.Errorf("%s and %s share %s", id, other, ink)
+		}
+		seen[ink] = id
+	}
+}
+
+func TestThemeModeOverridesTheTerminal(t *testing.T) {
+	for _, tt := range []struct {
+		name, mode, background string
+		dark, light            bool
+		surface                lipgloss.Color
+	}{
+		{"auto follows dark", "auto", "#1A1634", true, false, "#1A1634"},
+		{"auto follows light", "", "#FFFFFF", false, true, "#FFFFFF"},
+		{"no report is dark", "auto", "", true, false, darkTheme.surface},
+		{"light where nothing was reported", "light", "", true, true, lightTheme.surface},
+		{"dark overrules a light report", "dark", "#FFFFFF", false, false, darkTheme.surface},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got := resolveTheme(tt.mode, tt.background, tt.dark)
+			if got.light != tt.light || got.surface != tt.surface {
+				t.Fatalf("light = %v on %s, want %v on %s", got.light, got.surface, tt.light, tt.surface)
+			}
+		})
+	}
+}

@@ -390,7 +390,7 @@ func headerSkipUpward(key string) bool {
 // ends rather than floating over the list.
 func (d sessionDelegate) renderGroupHeader(h groupHeader, width int, selected bool) string {
 	c := d.columns(width)
-	label, ink, tint := txt.groupNoProject, twinTheme.textSubtle, twinTheme.border
+	label, ink, tint := txt.groupNoProject, twinTheme.textSubtle, twinTheme.neutral
 	switch {
 	case h.label != "":
 		// A date band is not a place. Hue in this list means a project, so a
@@ -425,7 +425,7 @@ func (d sessionDelegate) renderGroupHeader(h groupHeader, width int, selected bo
 	// closed in the mark column, which no band can otherwise use.
 	cursor := " "
 	if selected {
-		cursor = selectedRow.Render("›")
+		cursor = cursorStyle.Render("›")
 	}
 	mark := " "
 	if h.folded {
