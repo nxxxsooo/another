@@ -144,14 +144,15 @@ release:
 
     ## Compatibility
 
-    - **The terminal UI has a light theme.** It follows your terminal's
-      background. On a dark terminal, labels now blend with the real background
-      color instead of assuming near-black.
-    - **tmux and other terminals that do not report a background** keep the
-      dark theme. Set `ui.theme` to `light` or `dark` in
-      `~/.config/another/config.json` to choose one yourself.
-    - **The theme is picked at launch.** After switching your terminal between
-      light and dark, reopen another.
+    - **Title suggestions no longer add a project to OpenCode.** When OpenCode
+      writes your titles, `another-titler-opencode` stops appearing in its
+      project list.
+    - **An entry already in the list** goes away once its folder is gone: on
+      macOS delete `~/Library/Caches/another/another-titler-opencode`, on Linux
+      `~/.cache/another/another-titler-opencode`. OpenCode then archives the
+      project by itself.
+    - **Windows, and OpenCode versions without the text generation endpoint,**
+      still use a temporary session, and the project entry stays there.
     - **Upgrading from 0.42.0 or older:** the OpenCode content index is rebuilt
       once so search finds the agent's replies. Quit any older `another` still
       running, run `another integrations install opencode --kind recall`, and
