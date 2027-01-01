@@ -317,7 +317,7 @@ setup 第二页用 `←→` 选标题语言（与第一页的界面语言互不�
 
 批量页顶部标明这次用的 agent、模型和语言。生成结束或取消后按 `m` 打开和 setup 同一个模型选择器（同样是 CLI 自己给出的列表，输入过滤，最后一行可手输），`Enter` 用新模型重跑当前这批会话。这个模型不会写回配置：给几十条旧会话选一个便宜的模型，不该变成下次单条重命名的默认。
 
-生成标题时，Codex 和 Antigravity 会为无头调用保留原生会话。Claude Code 和 CodeM 分别通过 `--no-session-persistence` 和 `--no-session` 禁用持久化；Claude Code 同时禁用斜杠命令，避免会话内容触发命令或 Skill。another 用固定提示词或 `another-titler-*` 目录识别残留；对不记录目录、标题也无法识别的 Antigravity，只检查短会话的提示词。刷新会移除已入库的残留，但只清理 another 自己的索引，不碰原生记录。
+生成标题时，Codex 和 Antigravity 会为无头调用保留原生会话。Claude Code 和 CodeM 分别通过 `--no-session-persistence` 和 `--no-session` 禁用持久化；Claude Code 同时禁用斜杠命令，避免会话内容触发命令或 Skill。OpenCode 走它的无会话生成接口，不留会话，也不在项目列表里留条目；Windows 和没有该接口的旧版仍用临时会话，用完即删，但项目条目会留下。another 用固定提示词或 `another-titler-*` 目录识别残留；对不记录目录、标题也无法识别的 Antigravity，只检查短会话的提示词。刷新会移除已入库的残留，但只清理 another 自己的索引，不碰原生记录。
 
 用 OpenCode 生成标题建议需支持归档运行和删除会话的 V2 CLI（已在 2.3.2 验证）。another 在同一个空缓存目录运行，创建时即归档并指定标题，避免进入常规列表或触发 OpenCode 自动拟题。成功、失败或取消后都尝试删除本次原生会话，删除失败会报错。复用目录避免每次新增项目；旧版本留下的原生会话和项目不会被删除。
 

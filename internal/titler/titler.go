@@ -238,9 +238,24 @@ func Suggest(ctx context.Context, cfg Config, req Request) (title string, sugges
 		return "", permanent(&SuggestError{Reason: SuggestNotInstalled, Command: l.command})
 	}
 
+	ctx, cancel := context.WithTimeout(ctx, Timeout)
+	defer cancel()
+
+	lang := ResolveLanguage(cfg.Language, req.Messages)
+	prompt := BuildPrompt(req, lang)
+
 	// Keep title runs outside the user's checkout and its project instructions.
 	var dir, sessionID string
 	if providerID == "opencode" || providerID == "opencode2" {
+		if body, ok := openCodeGenerateBody(cfg, prompt); ok {
+			text, supported, err := generateOpenCode(ctx, bin, l.command, body)
+			if err != nil {
+				return "", err
+			}
+			if supported {
+				return titleFromOutput(l.command, text, "", lang)
+			}
+		}
 		dir, err = openCodeWorkDir()
 		if err != nil {
 			return "", err
@@ -262,11 +277,6 @@ func Suggest(ctx context.Context, cfg Config, req Request) (title string, sugges
 		defer func() { _ = os.RemoveAll(dir) }()
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, Timeout)
-	defer cancel()
-
-	lang := ResolveLanguage(cfg.Language, req.Messages)
-	prompt := BuildPrompt(req, lang)
 	var args []string
 	if sessionID != "" {
 		args = openCodeArgs(cfg, sessionID)
@@ -294,17 +304,21 @@ func Suggest(ctx context.Context, cfg Config, req Request) (title string, sugges
 		}
 		return "", &SuggestError{Reason: SuggestFailed, Command: l.command, Detail: detail}
 	}
-	title, keep := cleanTitle(stdout.String(), lang)
+	return titleFromOutput(l.command, stdout.String(), stderr.String(), lang)
+}
+
+func titleFromOutput(command, stdout, stderr string, lang Language) (string, error) {
+	title, keep := cleanTitle(stdout, lang)
 	if title != "" || keep {
 		return title, nil
 	}
-	if detail := suggestionDiagnostic(stderr.String()); detail != "" {
-		return "", &SuggestError{Reason: SuggestFailed, Command: l.command, Detail: detail}
+	if detail := suggestionDiagnostic(stderr); detail != "" {
+		return "", &SuggestError{Reason: SuggestFailed, Command: command, Detail: detail}
 	}
-	if suggestionDiagnostic(stdout.String()) == "" {
-		return "", &SuggestError{Reason: SuggestEmptyOutput, Command: l.command}
+	if suggestionDiagnostic(stdout) == "" {
+		return "", &SuggestError{Reason: SuggestEmptyOutput, Command: command}
 	}
-	return "", &SuggestError{Reason: SuggestNoMatchingTitle, Command: l.command}
+	return "", &SuggestError{Reason: SuggestNoMatchingTitle, Command: command}
 }
 
 // OpenCode writes an agent/model banner ("> build · …") even if the actual

@@ -1,6 +1,7 @@
 package titler
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -9,9 +10,84 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
+
+// openCodeGeneratePath answers one prompt without a session. `opencode run`
+// registers its working directory as a project, which then stays in the
+// project picker; this endpoint leaves neither behind.
+const openCodeGeneratePath = "/api/experimental/generate/text"
+
+// openCodeGenerateBody returns false where the endpoint cannot carry the
+// request. `api` takes its body only as an argument, and a Windows .cmd
+// launcher would expand the prompt inside it.
+func openCodeGenerateBody(cfg Config, prompt string) (string, bool) {
+	if runtime.GOOS == "windows" {
+		return "", false
+	}
+	type modelRef struct {
+		ProviderID string `json:"providerID"`
+		ID         string `json:"id"`
+		Variant    string `json:"variant,omitempty"`
+	}
+	body := struct {
+		Prompt string    `json:"prompt"`
+		Model  *modelRef `json:"model,omitempty"`
+	}{Prompt: prompt}
+	if cfg.Model != "" {
+		provider, id, ok := strings.Cut(cfg.Model, "/")
+		if !ok {
+			return "", false
+		}
+		id, variant, _ := strings.Cut(id, "#")
+		body.Model = &modelRef{ProviderID: provider, ID: id, Variant: variant}
+	}
+	data, err := json.Marshal(body)
+	return string(data), err == nil
+}
+
+// generateOpenCode reports supported=false when this OpenCode has no such
+// route, so the caller can use a session instead.
+func generateOpenCode(ctx context.Context, bin, command, body string) (text string, supported bool, err error) {
+	cmd := exec.CommandContext(ctx, bin, "api", "POST", openCodeGeneratePath, "--data", body)
+	// Keep title runs outside the user's checkout.
+	cmd.Dir = os.TempDir()
+	cmd.Env = append(os.Environ(), "NO_COLOR=1", "CLICOLOR=0", "TERM=dumb")
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	runErr := cmd.Run()
+	if ctx.Err() != nil {
+		return "", true, &SuggestError{Reason: SuggestTimedOut, Command: command}
+	}
+	var response struct {
+		Tag     string `json:"_tag"`
+		Message string `json:"message"`
+		Data    *struct {
+			Text string `json:"text"`
+		} `json:"data"`
+	}
+	decodeErr := json.Unmarshal(stdout.Bytes(), &response)
+	if decodeErr == nil && response.Data != nil && runErr == nil {
+		return response.Data.Text, true, nil
+	}
+	// A missing route is a bare 404; a missing model is a 404 with a typed body.
+	if strings.TrimSpace(stdout.String()) == "" && strings.Contains(stderr.String(), "HTTP 404") {
+		return "", false, nil
+	}
+	detail := response.Message
+	if detail == "" {
+		detail = response.Tag
+	}
+	if detail == "" {
+		if runErr == nil {
+			runErr = errors.New("unexpected OpenCode API response")
+		}
+		detail = failureReason(stderr.String(), stdout.String(), runErr)
+	}
+	return "", true, &SuggestError{Reason: SuggestFailed, Command: command, Detail: truncateRunes(normalizeLine(detail), 80)}
+}
 
 // OpenCode V2 accepts a caller-supplied ID beginning with "ses". Remembering
 // it before starting the process lets us clean up even if it produces no output.

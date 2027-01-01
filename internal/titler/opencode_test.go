@@ -48,6 +48,10 @@ func TestMain(m *testing.M) {
 		if err != nil {
 			panic(err)
 		}
+		generate := len(os.Args) > 2 && os.Args[1] == "api" && os.Args[2] == "POST"
+		if generate {
+			capture += ".generate"
+		}
 		f, err := os.OpenFile(capture, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 		if err != nil {
 			panic(err)
@@ -57,6 +61,19 @@ func TestMain(m *testing.M) {
 		}
 		if err := f.Close(); err != nil {
 			panic(err)
+		}
+		if generate {
+			reply := os.Getenv("ANOTHER_OPENCODE_TEST_GENERATE")
+			if reply == "" {
+				fmt.Fprintln(os.Stderr, "HTTP 404 Not Found")
+				os.Exit(1)
+			}
+			fmt.Println(reply)
+			if strings.Contains(reply, "_tag") {
+				fmt.Fprintln(os.Stderr, "HTTP 404 Not Found")
+				os.Exit(1)
+			}
+			os.Exit(0)
 		}
 		if os.Args[1] == "api" {
 			if id, ok := strings.CutPrefix(os.Args[3], "/api/session/"); ok {
@@ -109,7 +126,9 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+// The session path serves Windows and an OpenCode without the generate route.
 func TestSuggestCleansUpOpenCode(t *testing.T) {
+	t.Setenv("ANOTHER_OPENCODE_TEST_GENERATE", "")
 	cacheRoot := filepath.Join(t.TempDir(), "title cache & 中文 + #")
 	if err := os.Mkdir(cacheRoot, 0o700); err != nil {
 		t.Fatal(err)
@@ -288,6 +307,89 @@ func TestSuggestCleansUpOpenCode(t *testing.T) {
 					}
 				} else if entries, err := os.ReadDir(run.Dir); err != nil || len(entries) != 0 {
 					t.Fatalf("shared directory entries = %v, %v; want empty", entries, err)
+				}
+			})
+		}
+	}
+}
+
+func TestSuggestGeneratesWithoutOpenCodeSession(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows launchers cannot carry the prompt as an argument")
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cacheRoot := t.TempDir()
+	for _, name := range []string{"HOME", "XDG_CACHE_HOME"} {
+		t.Setenv(name, cacheRoot)
+	}
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, provider := range []string{"opencode", "opencode2"} {
+		for _, tc := range []struct {
+			name, reply, model, wantModel, want string
+			reason                              titler.SuggestFailure
+			detail                              string
+		}{
+			{name: "title", reply: `{"data":{"text":"0903｜Fix｜release services"}}`, model: "test/title/model#high", wantModel: `{"providerID":"test","id":"title/model","variant":"high"}`, want: "0903｜Fix｜release services"},
+			{name: "default model", reply: `{"data":{"text":"0903｜Fix｜release services"}}`, want: "0903｜Fix｜release services"},
+			{name: "declined", reply: `{"data":{"text":"KEEP"}}`},
+			{name: "empty", reply: `{"data":{"text":""}}`, reason: titler.SuggestEmptyOutput},
+			{name: "malformed", reply: `{"data":{"text":"Missing the title format."}}`, reason: titler.SuggestNoMatchingTitle},
+			{name: "missing model", reply: `{"_tag":"ModelNotFoundError","message":"Model not found: test/gone"}`, model: "test/gone", wantModel: `{"providerID":"test","id":"gone"}`, reason: titler.SuggestFailed, detail: "Model not found: test/gone"},
+		} {
+			t.Run(provider+"/"+tc.name, func(t *testing.T) {
+				binDir := t.TempDir()
+				if err := os.Symlink(exe, filepath.Join(binDir, provider)); err != nil {
+					t.Fatal(err)
+				}
+				capture := filepath.Join(t.TempDir(), "calls.jsonl")
+				t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+				t.Setenv("ANOTHER_OPENCODE_TEST_CAPTURE", capture)
+				t.Setenv("ANOTHER_OPENCODE_TEST_GENERATE", tc.reply)
+				req := titler.Request{CreatedAt: time.Now(), Messages: []model.Message{{Role: model.RoleUser, Content: "修复\n\"标题\" $HOME"}}}
+				got, err := titler.Suggest(context.Background(), titler.Config{Provider: provider, Model: tc.model, Language: titler.LangEnglish}, req)
+				if got != tc.want {
+					t.Fatalf("Suggest = %q, %v; want %q", got, err, tc.want)
+				}
+				var suggestErr *titler.SuggestError
+				if tc.reason == "" {
+					if err != nil {
+						t.Fatal(err)
+					}
+				} else if !errors.As(err, &suggestErr) || suggestErr.Reason != tc.reason || !strings.Contains(suggestErr.Detail, tc.detail) {
+					t.Fatalf("failure = %v; want reason %v, detail %q", err, tc.reason, tc.detail)
+				}
+				if _, err := os.Stat(capture); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("a session was used: %v", err)
+				}
+				raw, err := os.ReadFile(capture + ".generate")
+				if err != nil {
+					t.Fatal(err)
+				}
+				var call openCodeCall
+				if err := json.Unmarshal(raw, &call); err != nil {
+					t.Fatalf("want one generate call, got %s: %v", raw, err)
+				}
+				if len(call.Args) != 5 || !slices.Equal(call.Args[:4], []string{"api", "POST", "/api/experimental/generate/text", "--data"}) {
+					t.Fatalf("generate arguments = %q", call.Args)
+				}
+				var body struct {
+					Prompt string          `json:"prompt"`
+					Model  json.RawMessage `json:"model"`
+				}
+				if err := json.Unmarshal([]byte(call.Args[4]), &body); err != nil {
+					t.Fatal(err)
+				}
+				if body.Prompt != titler.BuildPrompt(req, titler.LangEnglish) || string(body.Model) != tc.wantModel {
+					t.Fatalf("generate body = %s", call.Args[4])
+				}
+				if _, err := os.Stat(filepath.Join(cache, "another", "another-titler-opencode")); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("title run created a project directory: %v", err)
 				}
 			})
 		}
