@@ -38,10 +38,11 @@ MUTED = (126, 126, 143)
 
 def load_face() -> tuple[list[str], int]:
     src = FACE_GO.read_text(encoding="utf8")
-    rows = re.findall(r'^\t"(.*)",$', src, re.MULTILINE)
-    width = int(re.search(r"markWidth\s*=\s*(\d+)", src).group(1))
+    block = re.search(r"var faceBits = \[\]string\{\n(.*?)\n\}", src, re.S)
+    rows = re.findall(r'^\t"(.*)",$', block.group(1), re.MULTILINE) if block else []
     if not rows:
         raise SystemExit("no face bitmap in logo_face.go")
+    width = len(rows[0])
     if any(len(r) != width for r in rows):
         raise SystemExit("face bitmap is not rectangular")
     return rows, width

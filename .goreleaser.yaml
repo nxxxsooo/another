@@ -144,15 +144,12 @@ release:
 
     ## Compatibility
 
-    - **Title suggestions no longer add a project to OpenCode.** When OpenCode
-      writes your titles, `another-titler-opencode` stops appearing in its
-      project list.
-    - **An entry already in the list** goes away once its folder is gone: on
-      macOS delete `~/Library/Caches/another/another-titler-opencode`, on Linux
-      `~/.cache/another/another-titler-opencode`. OpenCode then archives the
-      project by itself.
-    - **Windows, and OpenCode versions without the text generation endpoint,**
-      still use a temporary session, and the project entry stays there.
+    - **The goodbye animation now plays in narrow terminals.** Between 44 and
+      86 columns, such as a side panel, quitting shows a half-size wordmark with
+      the same motion. Below 44 columns it stays a static banner.
+      `ANOTHER_NO_MOTION` still turns the animation off.
+    - **Nothing to migrate** from 0.43.0 or 0.43.1: settings, the index, and
+      integrations are unchanged.
     - **Upgrading from 0.42.0 or older:** the OpenCode content index is rebuilt
       once so search finds the agent's replies. Quit any older `another` still
       running, run `another integrations install opencode --kind recall`, and
